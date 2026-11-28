@@ -53,6 +53,27 @@ async function sendNotification(q, options, args) {
 async function queueNotification(q, options, args) {
   const email = await prepareNotification(q, options, args);
   if (email) q.afterCommit.push(() => sendEmail(options, email));
+  // Another channel (the Telegram bot) gets the same notification for users, even ones without
+  // an email address. It is not waited for, so a slow channel never delays the response.
+  if (channel && args.userid !== null && args.userid !== undefined) {
+    const message = renderNotification(options, args);
+    q.afterCommit.push(async () => { channel(args.userid, message).catch(error => console.error('Notification channel failed:', error.message)); });
+  }
+}
+// The notification's subject and the main text it quotes, for channels other than email.
+function renderNotification(options, { subject, subs = {} }) {
+  const all = { ...subs, '^site_title': options.get('site_title'), '^site_url': options.get('site_url'), '^handle': '', '^email': '', '^open': '', '^close': '' };
+  const contentKey = Object.keys(subs).find(key => /_content$/.test(key));
+  const url = String(subs['^url'] ?? '');
+  // Question links start with the question ID after site_url, in every URL format Q2A has:
+  // "954/slug", "index.php/954/slug", "?qa=954/slug", "index.php?qa=954&qa_1=slug" (then maybe ?show=<answer>).
+  const rest = url.startsWith(String(options.get('site_url') ?? '')) ? url.slice(String(options.get('site_url')).length) : '';
+  const questionid = (/^(?:index\.php)?\?qa=(\d+)(?:[/&#]|$)/.exec(rest) ?? /^(?:index\.php\/)?(\d+)(?:[/?#]|$)/.exec(rest))?.[1];
+  return { subject: strtr(subject, all), content: contentKey ? String(subs[contentKey] ?? '') : '', questionid: questionid ? Number(questionid) : null, url };
+}
+let channel = null;
+function setNotificationChannel(fn) {
+  channel = fn;
 }
 function queueEmail(q, options, params) {
   q.afterCommit.push(() => sendEmail(options, params));
@@ -80,4 +101,4 @@ function strtr(value, subs) {
   return String(value).replace(pattern, match => String(subs[match] ?? ''));
 }
 
-module.exports = { sendEmail, sendNotification, prepareNotification, queueNotification, queueEmail, strtr, lang };
+module.exports = { sendEmail, sendNotification, prepareNotification, queueNotification, queueEmail, renderNotification, setNotificationChannel, strtr, lang };

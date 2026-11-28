@@ -123,22 +123,25 @@ if (!qa_opt('demo_content_seeded')) {
 }
 
 if (in_array('--with-ai', $argv, true)) {
-    $migration = file_get_contents(__DIR__ . '/../../node-api/migrations/001_ai_tables.sql');
-    if ($migration === false) {
-        throw new RuntimeException('Could not read the AI schema migration.');
-    }
-
-    $database = qa_db_connection();
-    if (!$database->multi_query($migration)) {
-        throw new RuntimeException('AI schema migration failed (MySQL error ' . $database->errno . ').');
-    }
-    // mysqli reports errors in later statements only when advancing to them.
-    while ($database->more_results()) {
-        if (!$database->next_result()) {
-            throw new RuntimeException('AI schema migration failed (MySQL error ' . $database->errno . ').');
+    // The Node API's own tables (AI evaluations, the Telegram bot), each file idempotent.
+    foreach (array('001_ai_tables.sql' => 'AI', '002_telegram_tables.sql' => 'Telegram') as $file => $name) {
+        $migration = file_get_contents(__DIR__ . '/../../node-api/migrations/' . $file);
+        if ($migration === false) {
+            throw new RuntimeException('Could not read the ' . $name . ' schema migration.');
         }
+
+        $database = qa_db_connection();
+        if (!$database->multi_query($migration)) {
+            throw new RuntimeException($name . ' schema migration failed (MySQL error ' . $database->errno . ').');
+        }
+        // mysqli reports errors in later statements only when advancing to them.
+        while ($database->more_results()) {
+            if (!$database->next_result()) {
+                throw new RuntimeException($name . ' schema migration failed (MySQL error ' . $database->errno . ').');
+            }
+        }
+        echo $name . " schema ready.\n";
     }
-    echo "AI schema ready.\n";
 
     if (getenv('Q2A_MILESTONE_DEMO_ACCOUNTS') === '1') {
         $fixtures = array(

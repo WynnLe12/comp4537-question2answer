@@ -23,6 +23,7 @@ const { createUploadRepository } = require('./repositories/uploads');
 const { createUploadService } = require('./services/uploads');
 const { createAiRepository } = require('./repositories/ai');
 const { createAiService } = require('./services/ai');
+const { startTelegram } = require('./telegram');
 const { createApp } = require('./app');
 
 async function start() {
@@ -52,14 +53,15 @@ async function start() {
   });
   const uploadService = createUploadService(createUploadRepository(pool), { identify });
   const aiService = createAiService(pool, postRepository);
+  const telegram = startTelegram({ pool, readPool, postService, accountService, identify });
   const app = createApp({
-    aiService, identify, service, uploadService, voteService, postService, postChangeService, favoriteService, messageService, accountService, feedbackService, userAdminService, siteAdminService, recalcService, readPool, bridgeSecret: process.env.BRIDGE_SECRET, health: () => pool.query('SELECT 1'),
+    aiService, identify, telegramRoutes: telegram?.routes, service, uploadService, voteService, postService, postChangeService, favoriteService, messageService, accountService, feedbackService, userAdminService, siteAdminService, recalcService, readPool, bridgeSecret: process.env.BRIDGE_SECRET, health: () => pool.query('SELECT 1'),
     secureCookies: process.env.NODE_ENV === 'production',
     trustProxy: process.env.TRUST_PROXY || false,
   });
   const server = app.listen(3000, '0.0.0.0', () => console.log('Q2A API listening on port 3000'));
   for (const signal of ['SIGTERM', 'SIGINT']) process.on(signal, () => {
-    server.close(() => Promise.all([pool.end(), readPool.end()]).then(() => process.exit(0)));
+    server.close(() => Promise.resolve(telegram?.stop()).then(() => Promise.all([pool.end(), readPool.end()])).then(() => process.exit(0)));
   });
 }
 start().catch(error => { console.error(error.message); process.exit(1); });

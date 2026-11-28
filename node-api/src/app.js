@@ -12,7 +12,7 @@ const { internalRoutes } = require('./routes/v1/internal');
 const { uploadRoutes } = require('./routes/v1/uploads');
 const { aiRoutes } = require('./routes/v1/ai');
 
-function createApp({ aiService, identify, service, voteService, postService, postChangeService, favoriteService, messageService, accountService, feedbackService, userAdminService, siteAdminService, recalcService, uploadService, readPool, bridgeSecret, health = async () => { }, trustProxy = false, ...options }) {
+function createApp({ aiService, identify, service, voteService, postService, postChangeService, favoriteService, messageService, accountService, feedbackService, userAdminService, siteAdminService, recalcService, uploadService, readPool, bridgeSecret, telegramRoutes = null, health = async () => { }, trustProxy = false, ...options }) {
   const app = express();
   app.disable('x-powered-by');
   // The PHP bridge forwards the browser's address in X-Forwarded-For so IP limits and
@@ -68,6 +68,7 @@ function createApp({ aiService, identify, service, voteService, postService, pos
   if (siteAdminService) app.use('/api/v1/admin', siteAdminRoutes({ siteAdminService, recalcService }));
   if (uploadService) app.use('/api/v1/uploads', uploadRoutes({ uploadService, secureCookies: options.secureCookies }));
   if (readPool) app.use('/api/v1/internal', internalRoutes({ pool: readPool, bridgeSecret }));
+  if (telegramRoutes) app.use('/api/v1/telegram', telegramRoutes);
   app.get(['/demo', '/demo/'], (req, res) => res.redirect('http://localhost:8081/?qa=login'));
   app.use((req, res) => res.status(404).json({ error: { code: 'not_found' } }));
   app.use((error, req, res, next) => {

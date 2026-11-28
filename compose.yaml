@@ -77,6 +77,12 @@ services:
       OPENAI_API_KEY: ${OPENAI_API_KEY:?Set OPENAI_API_KEY in .env}
       OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4.1-mini}
       CLIENT_ORIGINS: ${CLIENT_ORIGINS:-http://localhost:8081}
+      # The Telegram bot runs only when TELEGRAM_BOT_TOKEN is set (see node-api/src/telegram/index.js).
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_BOT_USERNAME: ${TELEGRAM_BOT_USERNAME:-}
+      TELEGRAM_WEBHOOK_URL: ${TELEGRAM_WEBHOOK_URL:-}
+      TELEGRAM_WEBHOOK_SECRET: ${TELEGRAM_WEBHOOK_SECRET:-}
+      TELEGRAM_ACCOUNTS: ${TELEGRAM_ACCOUNTS:-1}
       # Believe X-Forwarded-For only from private Docker addresses (the PHP bridge).
       TRUST_PROXY: uniquelocal
     ports: ["127.0.0.1:3000:3000"]
