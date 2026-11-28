@@ -42,6 +42,9 @@ CORS allows the frontend to read public API responses, and the API's
 | `AUTH_JWT_SECRET`, `BRIDGE_SECRET` | Independent private signing and bridge secrets |
 | `OPENAI_API_KEY`, `OPENAI_MODEL` | Server-side key and optional model override. The key is passed only to Node. |
 | `Q2A_MILESTONE_DEMO_ACCOUNTS` | Set to `1` for the two assignment accounts |
+| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME` | Optional Telegram bot: the token and username (without `@`) from `@BotFather`. Empty token = no bot. Use a different bot for local development. |
+| `TELEGRAM_WEBHOOK_SECRET` | Required with a bot token: `openssl rand -hex 32`. Telegram sends it with every update and the API refuses requests without it. |
+| `TELEGRAM_ACCOUNTS` | `1` (default) lets the bot create Telegram-only accounts; `0` turns that off |
 
 CORS is derived from `DEMO_UI_HOST` and allows exactly its HTTPS origin.
 Existing `.env.demo` files may keep the obsolete `DEMO_ALLOWED_IPS` setting.
@@ -75,6 +78,42 @@ docker compose --env-file .env.demo -f compose.demo.yaml up -d \
   --no-deps --force-recreate --wait caddy &&
 docker compose --env-file .env.demo -f compose.demo.yaml ps
 ```
+
+## Turn on the Telegram bot
+
+The bot receives updates through a webhook at
+`https://$DEMO_API_HOST/api/v1/telegram/webhook`, which `compose.demo.yaml` sets and Caddy
+forwards. The API registers the webhook with Telegram each time it starts. Details of the bot are in
+[docs/telegram-bot.md](docs/telegram-bot.md).
+
+1. Add `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME` and `TELEGRAM_WEBHOOK_SECRET` to `.env.demo`
+   (see the table above). Without the secret the API refuses to start.
+2. Stop any local copy of the stack that uses the same bot token, or give local development its own
+   bot. Telegram sends a bot's updates to one place: once the server sets its webhook, a local copy
+   reports that the webhook belongs to the server and does not start its bot.
+3. From the EC2 checkout on `wynn/ai-backend`, pull and rebuild. The seed creates the Telegram tables,
+   the API picks up the new code and settings, and Caddy the new public route:
+
+```sh
+git pull --ff-only
+docker compose --env-file .env.demo -f compose.demo.yaml config --quiet &&
+docker compose --env-file .env.demo -f compose.demo.yaml up -d --build --wait &&
+docker compose --env-file .env.demo -f compose.demo.yaml logs api | grep -i telegram
+```
+
+Expect `Telegram bot listening on its webhook`. Then check that Telegram reached the server:
+
+```sh
+(set -a; . ./.env.demo; curl -s "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/getWebhookInfo"; echo)
+```
+
+Expect `"url":"https://<DEMO_API_HOST>/api/v1/telegram/webhook"` and no `last_error_message`.
+Finally, send `/help` to the bot in Telegram. From outside EC2, the smoke tests check the public
+route when run with `DEMO_TEST_TELEGRAM=1` as well as the two origins.
+
+To turn the bot off, empty `TELEGRAM_BOT_TOKEN` and run the `up` command again. The webhook stays
+registered with Telegram until it is deleted, so delete it too if the bot will be used elsewhere:
+`(set -a; . ./.env.demo; curl -s "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/deleteWebhook")`.
 
 ## Start a fresh demo when approved
 

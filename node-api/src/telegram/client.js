@@ -30,6 +30,7 @@ function createTelegramClient({ token, fetchImpl = globalThis.fetch, apiBase = '
     answerCallbackQuery: (id, text) => call('answerCallbackQuery', { callback_query_id: id, ...(text ? { text } : {}) }),
     getUpdates: (offset, timeout, options) => call('getUpdates', { offset, timeout, allowed_updates: ['message', 'callback_query'] }, options),
     deleteWebhook: () => call('deleteWebhook', {}),
+    getWebhookInfo: () => call('getWebhookInfo', {}),
     setWebhook: (url, secret) => call('setWebhook', { url, secret_token: secret, allowed_updates: ['message', 'callback_query'] }),
     setMyCommands: commands => call('setMyCommands', { commands }),
   };
@@ -37,12 +38,19 @@ function createTelegramClient({ token, fetchImpl = globalThis.fetch, apiBase = '
 
 // Long polling for local development: no public URL or HTTPS needed. Each update is handled in
 // order; a failure in one is logged and polling carries on.
-function startPolling(client, handleUpdate, { timeout = 30, onError = error => console.error(error.message) } = {}) {
+// Telegram refuses getUpdates while the bot has a webhook, and removing it would take the bot away
+// from the deployed server that set it, so polling does not start while one is set.
+function startPolling(client, handleUpdate, { timeout = 30, onError = error => console.error(error.message), log = console } = {}) {
   const controller = new AbortController();
   let offset = 0;
   let stopped = false;
   const done = (async () => {
-    await client.deleteWebhook().catch(onError); // getUpdates is refused while a webhook is set
+    const info = await client.getWebhookInfo().catch(error => { onError(error); return null; });
+    if (info?.url) {
+      log.error(`Telegram bot not started: this bot already sends its updates to a webhook (${new URL(info.url).host}), ` +
+        'probably the deployed server. Use a different bot token here, or stop the server and clear it with deleteWebhook.');
+      return;
+    }
     while (!stopped) {
       let updates;
       try {

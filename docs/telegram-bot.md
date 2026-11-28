@@ -58,11 +58,18 @@ email goes out. Without a token, mail.js behaves exactly as before.
    `/revoke` in BotFather replaces a leaked one.
 2. `docker compose up -d --build`. The API log says `Telegram bot polling for updates`.
 
-Locally the bot **long-polls** Telegram, so it needs no public URL. On a deployed server, set
-`TELEGRAM_WEBHOOK_URL` to the public HTTPS URL of `/api/v1/telegram/webhook` and
-`TELEGRAM_WEBHOOK_SECRET` to 16–256 random letters, digits, `_` or `-`. The bot registers the
-webhook on start and refuses requests without that secret in `X-Telegram-Bot-Api-Secret-Token`.
-Run one API instance per bot token: Telegram sends each update to one poller.
+Locally the bot **long-polls** Telegram, so it needs no public URL.
+
+**On the deployed server** it uses a **webhook**. `compose.demo.yaml` sets `TELEGRAM_WEBHOOK_URL`
+to `https://$DEMO_API_HOST/api/v1/telegram/webhook`, Caddy forwards `/api/v1/telegram/*` to the API,
+and the API registers the webhook (with `TELEGRAM_WEBHOOK_SECRET`) every time it starts. It refuses
+requests without that secret in `X-Telegram-Bot-Api-Secret-Token`, and does not start at all if the
+secret is missing. Step-by-step setup is in
+[MILESTONE_DEPLOYMENT.md](../MILESTONE_DEPLOYMENT.md#turn-on-the-telegram-bot).
+
+Telegram sends a bot's updates to one place. A local copy that finds a webhook set (the server's)
+logs that and does not poll, rather than removing it. Give local development its own bot token.
+Run one API instance per token.
 
 ## API
 

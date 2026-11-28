@@ -58,6 +58,18 @@ test('CORS allows exactly the configured frontend origin', async () => {
   assert.equal(unrelated.headers.get('access-control-allow-origin'), null);
 });
 
+test('the Telegram webhook is public but refuses requests without its secret', {
+  skip: process.env.DEMO_TEST_TELEGRAM === '1' ? false : 'set DEMO_TEST_TELEGRAM=1 when the bot is configured',
+}, async () => {
+  const update = { update_id: 1 };
+  for (const headers of [{ 'Content-Type': 'application/json' }, { 'Content-Type': 'application/json', 'X-Telegram-Bot-Api-Secret-Token': 'wrong-secret-value' }]) {
+    const response = await fetch(api + '/api/v1/telegram/webhook', { method: 'POST', headers, body: JSON.stringify(update) });
+    assert.equal(response.status, 403, 'expected the API (not the edge) to refuse it');
+    assert.deepEqual(await response.json(), { error: { code: 'forbidden' } });
+  }
+  assert.equal((await fetch(api + '/api/v1/telegram/link', { method: 'POST', headers: loginHeaders, body: '{}' })).status, 401);
+});
+
 const { DEMO_TEST_USER_EMAIL: email, DEMO_TEST_USER_PASSWORD: password } = process.env;
 test('a regular user gets a secure session and is denied admin usage', {
   skip: email && password ? false : 'set DEMO_TEST_USER_EMAIL and DEMO_TEST_USER_PASSWORD',

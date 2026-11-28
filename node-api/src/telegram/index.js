@@ -31,8 +31,8 @@ function startTelegram({ pool, readPool, postService, accountService, identify, 
   if (webhookUrl) {
     client.setWebhook(webhookUrl, webhookSecret).then(() => log.log('Telegram bot listening on its webhook'), error => log.error(error.message));
   } else {
-    poller = startPolling(client, bot.handleUpdate, { onError: error => log.error(error.message) });
-    log.log('Telegram bot polling for updates');
+    poller = startPolling(client, bot.handleUpdate, { onError: error => log.error(error.message), log });
+    log.log('Telegram bot starting with long polling');
   }
   return {
     bot,

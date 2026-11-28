@@ -4,7 +4,8 @@
 const express = require('express');
 const request = require('supertest');
 const { createTelegramBot, chatIp, handleCandidates } = require('../../src/telegram/bot');
-const { createTelegramClient } = require('../../src/telegram/client');
+const { createTelegramClient, startPolling } = require('../../src/telegram/client');
+const { startTelegram } = require('../../src/telegram');
 const { telegramRoutes } = require('../../src/telegram/routes');
 const { ApiError } = require('../../src/errors');
 const mail = require('../../src/q2a/mail');
@@ -528,5 +529,71 @@ describe('client', () => {
     const client = createTelegramClient({ token: 't', fetchImpl: async (url, init) => { calls.push({ url, body: JSON.parse(init.body) }); return { status: 200, json: async () => ({ ok: true, result: { message_id: 1 } }) }; } });
     await client.sendMessage(5, '<b>x</b>');
     expect(calls).toEqual([{ url: 'https://api.telegram.org/bott/sendMessage', body: { chat_id: 5, text: '<b>x</b>', parse_mode: 'HTML', link_preview_options: { is_disabled: true } } }]);
+  });
+});
+
+describe('running modes', () => {
+  // A fake Bot API: answers each method from a table and records the calls.
+  function fakeApi(answers) {
+    const calls = [];
+    const fetchImpl = async (url, init) => {
+      const method = url.split('/').pop();
+      calls.push({ method, body: JSON.parse(init.body) });
+      const result = typeof answers[method] === 'function' ? await answers[method](JSON.parse(init.body)) : answers[method] ?? true;
+      return { status: 200, json: async () => ({ ok: true, result }) };
+    };
+    return { calls, fetchImpl };
+  }
+
+  test('local polling does not start, or remove the webhook, while the deployed server owns the bot', async () => {
+    const api = fakeApi({ getWebhookInfo: { url: 'https://api.example.test/api/v1/telegram/webhook' } });
+    const errors = [];
+    const poller = startPolling(createTelegramClient({ token: 't', fetchImpl: api.fetchImpl }), async () => {}, { log: { error: m => errors.push(m) }, onError: () => {} });
+    await poller.stop();
+    expect(api.calls.map(c => c.method)).toEqual(['getWebhookInfo']);
+    expect(errors[0]).toContain('already sends its updates to a webhook (api.example.test)');
+  });
+
+  test('without a webhook, polling hands each update to the bot in order', async () => {
+    const handled = [];
+    let secondPoll;
+    const polledTwice = new Promise(resolve => { secondPoll = resolve; });
+    const api = fakeApi({
+      getWebhookInfo: { url: '' },
+      getUpdates: async ({ offset }) => { if (offset === 0) return [{ update_id: 7, message: {} }, { update_id: 8, message: {} }]; secondPoll(); return []; },
+    });
+    const poller = startPolling(createTelegramClient({ token: 't', fetchImpl: api.fetchImpl }), async update => handled.push(update.update_id), { onError: () => {} });
+    await polledTwice;
+    await poller.stop();
+    expect(handled).toEqual([7, 8]);
+    expect(api.calls.filter(c => c.method === 'getUpdates').map(c => c.body.offset).slice(0, 2)).toEqual([0, 9]);
+  });
+
+  test('on a server, the bot registers its webhook with the secret and serves only that route', async () => {
+    const realFetch = globalThis.fetch;
+    const api = fakeApi({});
+    globalThis.fetch = api.fetchImpl;
+    try {
+      const log = { log: () => {}, error: () => {} };
+      const env = { TELEGRAM_BOT_TOKEN: 't', TELEGRAM_BOT_USERNAME: '@q2aBuddyBot', TELEGRAM_WEBHOOK_URL: 'https://api.example.test/api/v1/telegram/webhook', TELEGRAM_WEBHOOK_SECRET: 'a'.repeat(64) };
+      const telegram = startTelegram({ pool: {}, readPool: {}, postService: {}, accountService: {}, identify: async () => null, env, log });
+      await new Promise(resolve => setImmediate(resolve));
+      expect(api.calls.find(c => c.method === 'setWebhook').body).toEqual({ url: env.TELEGRAM_WEBHOOK_URL, secret_token: 'a'.repeat(64), allowed_updates: ['message', 'callback_query'] });
+      expect(api.calls.map(c => c.method)).not.toContain('getUpdates');
+      const server = express();
+      server.use(express.json());
+      server.use('/api/v1/telegram', telegram.routes);
+      await request(server).post('/api/v1/telegram/webhook').send({}).expect(403);
+      await telegram.stop();
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+
+  test('a webhook without a usable secret stops the server from starting, and no token means no bot', () => {
+    const base = { pool: {}, readPool: {}, postService: {}, identify: async () => null };
+    expect(() => startTelegram({ ...base, env: { TELEGRAM_BOT_TOKEN: 't', TELEGRAM_WEBHOOK_URL: 'https://api.example.test/hook', TELEGRAM_WEBHOOK_SECRET: '' } }))
+      .toThrow('TELEGRAM_WEBHOOK_SECRET must be 16-256 letters, digits, _ or - when TELEGRAM_WEBHOOK_URL is set');
+    expect(startTelegram({ ...base, env: { TELEGRAM_WEBHOOK_URL: 'https://api.example.test/hook' } })).toBe(null);
   });
 });
