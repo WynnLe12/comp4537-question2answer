@@ -398,9 +398,11 @@ function qa_page_routing()
 		'account' => 'pages/account.php',
 		'ai-evaluation-history' => 'pages/ai-evaluation-history.php',
 		'ai-usage' => 'pages/ai-usage.php',
+		'api-usage' => 'pages/api-usage.php',
 		'activity/' => 'pages/activity.php',
 		'admin/' => 'pages/admin/admin-default.php',
 		'admin/ai-usage' => 'pages/admin/admin-ai-usage.php',
+		'admin/api-usage' => 'pages/admin/admin-api-usage.php',
 		'admin/approve' => 'pages/admin/admin-approve.php',
 		'admin/categories' => 'pages/admin/admin-categories.php',
 		'admin/flagged' => 'pages/admin/admin-flagged.php',
@@ -810,6 +812,14 @@ function qa_content_prepare($voting = false, $categoryids = array())
 
 	$qa_content['script_rel'] = array('qa-content/jquery-3.5.1.min.js');
 	$qa_content['script_rel'][] = 'qa-content/qa-global.js?' . QA_VERSION;
+	if (!QA_FINAL_EXTERNAL_USERS && qa_is_logged_in() && function_exists('node_bridge_api')) {
+		require_once QA_INCLUDE_DIR . 'app/api-usage.php';
+		$assets = QA_INCLUDE_DIR . '../qa-content/';
+		$qa_content['script_rel'][] = 'qa-content/qa-api-usage.js?' . filemtime($assets . 'qa-api-usage.js');
+		$qa_content['css_src'][] = qa_path_to_root() . 'qa-content/qa-api-usage.css?' . filemtime($assets . 'qa-api-usage.css');
+		if ($requestlower !== 'api-usage')
+			$qa_content['api_usage_panel'] = qa_api_usage_summary_panel();
+	}
 
 	if ($voting)
 		$qa_content['error'] = @$qa_page_error_html;

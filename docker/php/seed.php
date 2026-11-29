@@ -123,8 +123,8 @@ if (!qa_opt('demo_content_seeded')) {
 }
 
 if (in_array('--with-ai', $argv, true)) {
-    // The Node API's own tables (AI evaluations, the Telegram bot), each file idempotent.
-    foreach (array('001_ai_tables.sql' => 'AI', '002_telegram_tables.sql' => 'Telegram') as $file => $name) {
+    // The Node API's own tables. Each migration is idempotent.
+    foreach (array('001_ai_tables.sql' => 'AI', '002_telegram_tables.sql' => 'Telegram', '003_api_usage.sql' => 'API usage') as $file => $name) {
         $migration = file_get_contents(__DIR__ . '/../../node-api/migrations/' . $file);
         if ($migration === false) {
             throw new RuntimeException('Could not read the ' . $name . ' schema migration.');

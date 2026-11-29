@@ -479,6 +479,10 @@ class qa_html_theme_base
 
 	public function notices()
 	{
+		if (isset($this->content['api_usage_panel'])) {
+			$this->output_raw($this->content['api_usage_panel']);
+		}
+
 		if (!empty($this->content['notices'])) {
 			foreach ($this->content['notices'] as $notice) {
 				$this->notice($notice);

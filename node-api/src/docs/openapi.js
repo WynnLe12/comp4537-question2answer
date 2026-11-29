@@ -363,6 +363,37 @@ ai('get', '/usage', 'Read the caller’s AI provider statistics', {
 const admin = route('Site administration', v1 + '/admin');
 const adminOperation = (method, path, summary, options) =>
   admin(method, path, summary, { access: 'admin', errors: method === 'get' ? { 401: 'unauthenticated', 403: 'no_privileges' } : adminErrors, ...options });
+
+const usage = route('API consumption', v1);
+const usageCount = { anyOf: [{ type: 'integer', minimum: 0 }, { type: 'string', pattern: '^[0-9]+$' }] };
+const summaryFields = {
+  totalRequests: usageCount, freeAllowance: choice(20),
+  remainingFreeCalls: { type: 'integer', minimum: 0, maximum: 20 },
+  allowanceExhausted: boolean, allowanceExceeded: boolean
+};
+usage('get', '/usage', 'Read your general API consumption', {
+  description: 'Returns only the current account’s usage. At 19 calls there is 1 remaining. At 20, allowanceExhausted becomes true. At 21, allowanceExceeded also becomes true. Calls continue after the allowance is exhausted. Very large totals may be returned as decimal strings. This lookup does not increment usage.',
+  schema: object(summaryFields, Object.keys(summaryFields)),
+  example: { totalRequests: 21, freeAllowance: 20, remainingFreeCalls: 0, allowanceExhausted: true, allowanceExceeded: true },
+  errors: { 401: 'unauthenticated' }
+});
+usage('get', '/admin/usage/endpoints', 'List general API endpoint request totals', {
+  access: 'admin',
+  description: 'Includes admitted anonymous and authenticated functional HTTP traffic. Endpoint values are Express route templates. This report is excluded from accounting.',
+  schema: object({ endpoints: array(object({ method: choice('GET', 'POST', 'PUT', 'PATCH', 'DELETE'),
+    endpoint: string, totalRequests: usageCount }, ['method', 'endpoint', 'totalRequests'])) }, ['endpoints']),
+  example: { endpoints: [{ method: 'PATCH', endpoint: '/api/v1/posts/:postid', totalRequests: 45 }] },
+  errors: { 401: 'unauthenticated', 403: 'no_privileges' }
+});
+usage('get', '/admin/usage/users', 'List per-account general API consumption', {
+  access: 'admin',
+  description: 'Lists at most 50 Q2A accounts per page, including accounts with zero calls. Pass nextAfter as after to load the next page. A null nextAfter marks the last page. This report is excluded from accounting.',
+  query: [query('after', { type: 'integer', minimum: 0, maximum: 4294967295 }, 'Exclusive user ID cursor, defaults to 0')],
+  schema: object({ users: array(object({ userId: id, handle: string, email: string, totalRequests: usageCount },
+    ['userId', 'handle', 'email', 'totalRequests'])), nextAfter: nullable(id) }, ['users', 'nextAfter']),
+  example: { users: [{ userId: 7, handle: 'reader', email: 'reader@example.com', totalRequests: 23 }], nextAfter: null },
+  errors: { 400: 'invalid_input', 401: 'unauthenticated', 403: 'no_privileges' }
+});
 adminOperation('get', '/ai/usage', 'Read site-wide AI provider statistics', {
   description: 'Groups recorded provider attempts by UTC database date and recorded status code.',
   example: { ...aiUsage, byDate: [{ date: '2026-01-10', requests: 3 }], byStatus: [{ statusCode: 200, requests: 2 }] }
@@ -487,7 +518,8 @@ module.exports = {
   openapi: '3.1.0',
   info: {
     title: 'Question2Answer API', version: '1.0.0',
-    description: 'Question2Answer REST API, version v1. Browser callers using an allowed origin should send credentialed requests. The host-only session cookie uses SameSite=Strict, so the browser must also consider the request same-site. The API answers CORS preflight requests with 204 for allowed origins or 403 otherwise. Most writes require JSON and X-Q2A-Request: 1. When a write accepts no fields, clients may send {}. Validation fields and some 200 responses use Q2A error codes for localization. AI provider usage counts and per-IP/per-user throttling are the available usage mechanisms.'
+    description: 'Question2Answer REST API, version v1. Cross-origin browser clients should send credentials from an allowed, same-site origin because the host-only cookie uses SameSite=Strict. Allowed CORS preflight requests return 204. Most writes require JSON and X-Q2A-Request: 1. When no fields are needed send {}. Some responses include localized error codes.\n\n' +
+      'General consumption has a 20-call allowance per account. Calls continue after exhaustion. Admitted functional requests count once before business processing, including validation failures and cached AI evaluations. Admitted anonymous requests count only toward endpoint totals. A verified PHP bridge batch counts once if it contains a primary application-data read. Linked Telegram content reads and question posting count toward the account only. Auth and identity, health, documentation, HEAD/OPTIONS, cache and background-only bridge work, usage reports (including AI usage), Telegram delivery and bot-only actions, and requests rejected by transport or route guards are excluded. An accounting failure returns 503 before the operation runs. AI provider usage and rate limits are independent.'
   },
   servers: [{ url: '/' }],
   paths,

@@ -1,11 +1,12 @@
 const express = require('express');
+const { meteredRouter } = require('../../http/api-usage');
 const { readToken } = require('../../http/cookies');
 const { clientIp, readVisitorCookie, setVisitorCookie } = require('../../http/request');
 
 // Files and images added through the editor (app/upload.php). The file itself is the body; its name
 // and the caller's limits are query parameters: name, maxSize, onlyImage (1), maxWidth, maxHeight.
 function uploadRoutes({ uploadService, secureCookies = false }) {
-  const router = express.Router();
+  const router = meteredRouter();
   router.post('/', (req, res, next) => {
     res.set('Cache-Control', 'no-store');
     if (req.get('X-Q2A-Request') !== '1') return res.status(403).json({ error: { code: 'request_not_allowed' } });

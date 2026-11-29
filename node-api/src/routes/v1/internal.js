@@ -3,6 +3,22 @@ const { timingSafeEqual } = require('node:crypto');
 const { builders, countSpec } = require('../../reads/selects');
 const { runSelect } = require('../../reads/execute');
 const { helpers, cacheSet } = require('../../reads/helpers');
+const { countRequest } = require('../../http/api-usage');
+
+// A bridge batch can mix content reads with session, layout and option queries.
+// Count the batch once when it includes a primary application data read.
+const functionalReads = new Set([
+  'qa_db_qs_selectspec', 'qa_db_unanswered_qs_selectspec', 'qa_db_recent_a_qs_selectspec',
+  'qa_db_recent_c_qs_selectspec', 'qa_db_recent_edit_qs_selectspec', 'qa_db_flagged_post_qs_selectspec',
+  'qa_db_full_post_selectspec', 'qa_db_full_child_posts_selectspec', 'qa_db_full_a_child_posts_selectspec',
+  'qa_db_search_posts_selectspec', 'qa_db_tag_recent_qs_selectspec', 'qa_db_popular_tags_selectspec',
+  'qa_db_user_recent_qs_selectspec', 'qa_db_user_recent_a_qs_selectspec', 'qa_db_user_recent_c_qs_selectspec',
+  'qa_db_user_recent_edit_qs_selectspec', 'qa_db_user_profile_selectspec', 'qa_db_top_users_selectspec',
+  'qa_db_newest_users_selectspec', 'qa_db_users_from_level_selectspec', 'qa_db_users_with_flag_selectspec',
+  'qa_db_recent_messages_selectspec', 'qa_db_messages_inbox_selectspec', 'qa_db_messages_outbox_selectspec',
+  'qa_db_user_favorite_qs_selectspec', 'qa_db_user_favorite_non_qs_selectspec', 'qa_db_user_updates_selectspec',
+  'qa_db_full_category_selectspec', 'qa_db_page_full_selectspec'
+]);
 
 // Page reads for the PHP bridge only: { reads: [{ name, args, count }] } names a builder from
 // db/selects.php (or a read helper from another db/*.php file) and its arguments; the results are PHP's selectspec results. They include private
@@ -15,9 +31,13 @@ function internalRoutes({ pool, bridgeSecret }) {
     if (!secret.length || given.length !== secret.length || !timingSafeEqual(given, secret)) return res.status(404).json({ error: { code: 'not_found' } });
     next();
   });
-  router.post('/reads', async (req, res) => {
+  router.post('/reads', (req, res, next) => {
     const reads = req.body?.reads;
     if (!Array.isArray(reads) || reads.length > 100) return res.status(400).json({ error: { code: 'invalid_input' } });
+    if (reads.some(read => functionalReads.has(read?.name) && Array.isArray(read.args))) return countRequest(req, res, next);
+    next();
+  }, async (req, res) => {
+    const { reads } = req.body;
     const connection = await pool.getConnection();
     try {
       const results = [];

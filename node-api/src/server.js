@@ -23,6 +23,8 @@ const { createUploadRepository } = require('./repositories/uploads');
 const { createUploadService } = require('./services/uploads');
 const { createAiRepository } = require('./repositories/ai');
 const { createAiService } = require('./services/ai');
+const { createApiUsageRepository } = require('./repositories/api-usage');
+const { createApiUsageService } = require('./services/api-usage');
 const { startTelegram } = require('./telegram');
 const { createApp } = require('./app');
 
@@ -53,9 +55,10 @@ async function start() {
   });
   const uploadService = createUploadService(createUploadRepository(pool), { identify });
   const aiService = createAiService(pool, postRepository);
-  const telegram = startTelegram({ pool, readPool, postService, accountService, identify });
+  const apiUsage = createApiUsageService(createApiUsageRepository(pool), { identify });
+  const telegram = startTelegram({ pool, readPool, postService, accountService, identify, apiUsage });
   const app = createApp({
-    aiService, identify, telegramRoutes: telegram?.routes, service, uploadService, voteService, postService, postChangeService, favoriteService, messageService, accountService, feedbackService, userAdminService, siteAdminService, recalcService, readPool, bridgeSecret: process.env.BRIDGE_SECRET, health: () => pool.query('SELECT 1'),
+    apiUsage, aiService, identify, telegramRoutes: telegram?.routes, service, uploadService, voteService, postService, postChangeService, favoriteService, messageService, accountService, feedbackService, userAdminService, siteAdminService, recalcService, readPool, bridgeSecret: process.env.BRIDGE_SECRET, health: () => pool.query('SELECT 1'),
     secureCookies: process.env.NODE_ENV === 'production',
     trustProxy: process.env.TRUST_PROXY || false,
   });

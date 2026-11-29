@@ -1,4 +1,4 @@
-const { Router } = require('express');
+const { meteredRouter } = require('../../http/api-usage');
 const { readToken, requireApiRequest } = require('../../http/cookies');
 const { clientIp, postIdParam, readVisitorCookie } = require('../../http/request');
 const { ApiError } = require('../../errors');
@@ -6,7 +6,7 @@ const { rateLimit } = require('express-rate-limit');
 const { AiProviderError } = require('../../services/aiProvider');
 
 function aiRoutes({ aiService, identify }) {
-    const router = Router();
+    const router = meteredRouter({ exclude: ['/usage'] });
 
     // Each limiter uses a separate in-memory store.
     const limiterOptions = {

@@ -3,7 +3,7 @@
 //   sends the secret given to setWebhook in X-Telegram-Bot-Api-Secret-Token; anything else is refused.
 // - POST /api/v1/telegram/link: a signed-in site user gets a one-time t.me link that connects their
 //   Telegram chat to their account.
-const express = require('express');
+const { meteredRouter } = require('../http/api-usage');
 const { timingSafeEqual } = require('node:crypto');
 const { readToken, requireApiRequest } = require('../http/cookies');
 
@@ -14,7 +14,7 @@ const sameSecret = (given, expected) => {
 };
 
 function telegramRoutes({ bot = null, repository, identify, botUsername, webhookSecret = null }) {
-  const router = express.Router();
+  const router = meteredRouter({ exclude: ['/webhook'] });
   if (bot && webhookSecret) {
     router.post('/webhook', (req, res) => {
       if (!sameSecret(req.get('X-Telegram-Bot-Api-Secret-Token'), webhookSecret)) return res.status(403).json({ error: { code: 'forbidden' } });

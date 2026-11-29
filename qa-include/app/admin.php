@@ -361,11 +361,16 @@ function qa_admin_sub_navigation()
 			'url' => qa_path_html('admin/stats'),
 		);
 
-		if (function_exists('node_bridge_api') && !(qa_get_logged_in_flags() & QA_USER_FLAGS_USER_BLOCKED))
+		if (function_exists('node_bridge_api') && !(qa_get_logged_in_flags() & QA_USER_FLAGS_USER_BLOCKED)) {
 			$navigation['admin/ai-usage'] = array(
 				'label' => 'AI Usage',
 				'url' => qa_path_html('admin/ai-usage'),
 			);
+			$navigation['admin/api-usage'] = array(
+				'label' => qa_lang_html('api-usage/title'),
+				'url' => qa_path_html('admin/api-usage'),
+			);
+		}
 
 		if (!QA_FINAL_EXTERNAL_USERS)
 			$navigation['admin/mailing'] = array(

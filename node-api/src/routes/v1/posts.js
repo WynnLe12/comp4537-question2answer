@@ -1,4 +1,4 @@
-const { Router } = require('express');
+const { meteredRouter } = require('../../http/api-usage');
 const { readToken, requireApiRequest } = require('../../http/cookies');
 const { clientIp, postIdParam, readVisitorCookie, setVisitorCookie } = require('../../http/request');
 
@@ -9,7 +9,7 @@ function created(res, result, secureCookies) {
 }
 
 function postRoutes({ voteService, postService, postChangeService, secureCookies }) {
-  const router = Router();
+  const router = meteredRouter();
   router.use(requireApiRequest);
   // Equivalent of the original ajax "vote" operation; the body holds -1, 0 or 1.
   if (voteService) router.put('/:postid/vote', async (req, res) => {
@@ -48,7 +48,7 @@ function postRoutes({ voteService, postService, postChangeService, secureCookies
 }
 
 function questionRoutes({ postService, postChangeService, secureCookies }) {
-  const router = Router();
+  const router = meteredRouter();
   router.use(requireApiRequest);
   router.post('/', async (req, res) => {
     created(res, await postService.createQuestion({ token: readToken(req), cookieid: readVisitorCookie(req), ip: clientIp(req.ip), body: req.body }), secureCookies);

@@ -1,10 +1,11 @@
 const express = require('express');
+const { meteredRouter } = require('../../http/api-usage');
 const { readToken, requireApiRequest } = require('../../http/cookies');
 const { clientIp } = require('../../http/request');
 
 // Site administration (admins only).
 function siteAdminRoutes({ siteAdminService, recalcService }) {
-  const router = express.Router();
+  const router = meteredRouter({ exclude: ['/ai/usage'] });
   // The default avatar's image is the body, so this route checks the API request header itself.
   router.put('/default-avatar', (req, res, next) => {
     res.set('Cache-Control', 'no-store');
