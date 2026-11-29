@@ -12,9 +12,11 @@ const { internalRoutes } = require('./routes/v1/internal');
 const { uploadRoutes } = require('./routes/v1/uploads');
 const { aiRoutes } = require('./routes/v1/ai');
 const { documentationRoutes } = require('./docs/router');
+const { usageRoutes } = require('./routes/v1/usage');
 
-function createApp({ aiService, identify, service, voteService, postService, postChangeService, favoriteService, messageService, accountService, feedbackService, userAdminService, siteAdminService, recalcService, uploadService, readPool, bridgeSecret, telegramRoutes = null, health = async () => { }, trustProxy = false, ...options }) {
+function createApp({ apiUsage, aiService, identify, service, voteService, postService, postChangeService, favoriteService, messageService, accountService, feedbackService, userAdminService, siteAdminService, recalcService, uploadService, readPool, bridgeSecret, telegramRoutes = null, health = async () => { }, trustProxy = false, ...options }) {
   const app = express();
+  app.locals.apiUsage = apiUsage;
   app.disable('x-powered-by');
   // The PHP bridge forwards the browser's address in X-Forwarded-For so IP limits and
   // recorded IPs match PHP's REMOTE_ADDR. Only proxies matching TRUST_PROXY are believed.
@@ -53,6 +55,10 @@ function createApp({ aiService, identify, service, voteService, postService, pos
   app.use(express.json({ limit: '16kb', strict: true }));
   app.get('/health', async (req, res) => { await health(); res.json({ status: 'ok' }); });
   app.use('/api/v1/auth', authRoutes(service, options));
+  if (apiUsage) {
+    app.use('/api/v1/usage', usageRoutes(apiUsage));
+    app.use('/api/v1/admin/usage', usageRoutes(apiUsage, true));
+  }
   if (aiService) {
     app.use('/api/v1/ai', aiRoutes({ aiService, identify }));
   }

@@ -5,7 +5,7 @@ const { telegramRoutes } = require('../../src/telegram/routes');
 function fullApp() {
   const deps = Object.fromEntries([
     'service', 'aiService', 'voteService', 'postService', 'postChangeService',
-    'favoriteService', 'messageService', 'accountService', 'feedbackService',
+    'favoriteService', 'messageService', 'accountService', 'feedbackService', 'apiUsage',
     'userAdminService', 'siteAdminService', 'recalcService', 'uploadService', 'readPool'
   ].map(name => [name, {}]));
   return createApp({
@@ -47,7 +47,7 @@ test('OpenAPI covers all mounted application operations and identifies access re
   const { body: spec } = await request(app).get('/doc/openapi.json').expect(200);
   const expected = new Set();
   const mounts = ['auth', 'ai', 'posts', 'questions', 'favorites', 'users', 'wall-posts',
-    'messages', 'account', 'feedback', 'admin', 'uploads', 'internal', 'telegram'].map(path => '/api/v1/' + path);
+    'messages', 'account', 'feedback', 'admin/usage', 'admin', 'usage', 'uploads', 'internal', 'telegram'].map(path => '/api/v1/' + path);
 
   function addRoutes(layers, prefix = '') {
     for (const { route } of layers.filter(layer => layer.route)) {
@@ -60,7 +60,7 @@ test('OpenAPI covers all mounted application operations and identifies access re
   }
   addRoutes(app.router.stack);
   for (const layer of app.router.stack.filter(layer => layer.handle.stack && !layer.match('/doc'))) {
-    const mount = mounts.find(prefix => layer.match(prefix));
+    const mount = mounts.find(prefix => layer.match(prefix) && layer.path === prefix);
     expect(mount).toBeDefined();
     addRoutes(layer.handle.stack, mount);
   }

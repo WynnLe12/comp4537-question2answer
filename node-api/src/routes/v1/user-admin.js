@@ -1,10 +1,10 @@
-const { Router } = require('express');
+const { meteredRouter } = require('../../http/api-usage');
 const { readToken, requireApiRequest } = require('../../http/cookies');
 const { clientIp } = require('../../http/request');
 
 // Moderating and administering a user, addressed by handle as the profile page is.
 function userAdminRoutes({ userAdminService }) {
-  const router = Router();
+  const router = meteredRouter();
   router.use(requireApiRequest);
   const call = method => async (req, res) => {
     res.json(await userAdminService[method]({ token: readToken(req), ip: clientIp(req.ip), handle: req.params.handle, body: req.body }));

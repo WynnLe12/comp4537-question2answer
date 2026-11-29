@@ -92,18 +92,33 @@ function fakeClient() {
   };
 }
 
-function setup({ allowAccounts = true, postService, accountService } = {}) {
+function setup({ allowAccounts = true, postService, accountService, apiUsage } = {}) {
   const repository = fakeRepository();
   const client = fakeClient();
   const posted = [];
   postService ??= { createQuestion: async req => { posted.push(req); return { id: 530, type: 'Q', queued: false }; } };
-  const bot = createTelegramBot({ client, repository, postService, accountService, botUsername: 'q2aBuddyBot', allowAccounts, log: { error: () => {} } });
+  const bot = createTelegramBot({ client, repository, postService, accountService, apiUsage, botUsername: 'q2aBuddyBot', allowAccounts, log: { error: () => {} } });
   const say = (text, extra = {}) => bot.handleUpdate({ message: { message_id: 1, chat: { id: CHAT, type: 'private' }, from: { id: CHAT, username: 'sam_dev', first_name: 'Sam' }, text, ...extra } });
   const press = (data, messageId) => bot.handleUpdate({ callback_query: { id: 'cb', data, from: { id: CHAT }, message: { message_id: messageId, chat: { id: CHAT, type: 'private' } } } });
   return { bot, repository, client, posted, say, press };
 }
 const buttons = message => message.extra.reply_markup?.inline_keyboard ?? [];
 const results = n => Array.from({ length: n }, (_, i) => ({ postid: 400 + i, title: `Question ${i}`, acount: i, netvotes: 0, selected: i === 0 }));
+
+test('meters a linked account once for each content operation and skips bot-only updates', async () => {
+  const apiUsage = { recordTelegram: jest.fn(async () => {}) };
+  const t = setup({ apiUsage });
+  await t.repository.linkChat(CHAT, 27);
+  await t.say('/help');
+  await t.say('/whoami');
+  await t.say('/search docker');
+  await t.say('/ask My linked account question | details');
+  await t.say('/mine');
+  await t.say('/ask ignored', { chat: { id: 999, type: 'group' } });
+  expect(apiUsage.recordTelegram.mock.calls).toEqual([[27], [27], [27]]);
+  expect(t.posted).toHaveLength(1);
+  expect(t.posted[0].identity).toEqual({ id: 27 });
+});
 
 describe('search', () => {
   test('plain words search and list five results with number and next buttons', async () => {

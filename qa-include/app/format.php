@@ -1494,6 +1494,11 @@ function qa_user_sub_navigation($handle, $selected, $ismyuser = false)
 			'url' => qa_path_html('ai-usage'),
 		),
 
+		'api-usage' => array(
+			'label' => qa_lang_html('api-usage/title'),
+			'url' => qa_path_html('api-usage'),
+		),
+
 		'favorites' => array(
 			'label' => qa_lang_html('misc/nav_my_favorites'),
 			'url' => qa_path_html('favorites'),
@@ -1535,7 +1540,7 @@ function qa_user_sub_navigation($handle, $selected, $ismyuser = false)
 		unset($navigation['account']);
 
 	if (QA_FINAL_EXTERNAL_USERS || !$ismyuser || !function_exists('node_bridge_api'))
-		unset($navigation['ai-usage']);
+		unset($navigation['ai-usage'], $navigation['api-usage']);
 
 	if (!$ismyuser)
 		unset($navigation['favorites']);

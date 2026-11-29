@@ -10,7 +10,7 @@ const { createTelegramBot } = require('./bot');
 const { telegramRoutes } = require('./routes');
 const { setNotificationChannel } = require('../q2a/mail');
 
-function startTelegram({ pool, readPool, postService, accountService, identify, env = process.env, log = console }) {
+function startTelegram({ pool, readPool, postService, accountService, identify, apiUsage, env = process.env, log = console }) {
   const token = env.TELEGRAM_BOT_TOKEN;
   if (!token) return null;
   const botUsername = String(env.TELEGRAM_BOT_USERNAME ?? '').replace(/^@/, '');
@@ -22,7 +22,7 @@ function startTelegram({ pool, readPool, postService, accountService, identify, 
   const client = createTelegramClient({ token });
   const repository = createTelegramRepository(pool, readPool);
   const bot = createTelegramBot({
-    client, repository, postService, accountService, botUsername, allowAccounts: env.TELEGRAM_ACCOUNTS !== '0', log,
+    client, repository, postService, accountService, apiUsage, botUsername, allowAccounts: env.TELEGRAM_ACCOUNTS !== '0', log,
   });
   setNotificationChannel((userid, message) => bot.notifyUser(userid, message));
   client.setMyCommands(bot.menu.map(([command, description]) => ({ command, description }))).catch(error => log.error(error.message));

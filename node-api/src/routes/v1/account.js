@@ -1,4 +1,5 @@
 const express = require('express');
+const { meteredRouter } = require('../../http/api-usage');
 const { readToken, requireApiRequest } = require('../../http/cookies');
 const { clientIp } = require('../../http/request');
 const { sessionCookie } = require('./auth');
@@ -6,7 +7,7 @@ const { sessionCookie } = require('./auth');
 // The signed-in user's account (profile, password, avatar), email confirmation, password resets
 // and unsubscribing from mailings.
 function accountRoutes({ accountService, secureCookies = false }) {
-  const router = express.Router();
+  const router = meteredRouter();
   // The image itself is the body (PHP's default upload_max_filesize is 2 MB), so this route checks
   // the API request header itself rather than requiring JSON.
   router.put('/avatar', (req, res, next) => {

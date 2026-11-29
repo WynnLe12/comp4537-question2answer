@@ -83,7 +83,10 @@ function askError(error, options) {
   }
 }
 
-function createTelegramBot({ client, repository, postService, accountService = null, botUsername = '', allowAccounts = true, log = console }) {
+function createTelegramBot({ client, repository, postService, accountService = null, apiUsage, botUsername = '', allowAccounts = true, log = console }) {
+  async function meterChat(chatId) {
+    if (apiUsage) await apiUsage.recordTelegram((await repository.findChat(chatId))?.userid);
+  }
   const send = (chatId, body, extra) => client.sendMessage(chatId, body, extra);
   const keyboard = rows => ({ reply_markup: { inline_keyboard: rows.filter(row => row.length) } });
 
@@ -101,6 +104,7 @@ function createTelegramBot({ client, repository, postService, accountService = n
     return { postids: rows.map(row => row.postid), body, extra: keyboard([rows.map((row, i) => ({ text: String(i + 1), callback_data: `o:${row.postid}` })), nav]) };
   }
   async function search(chatId, query) {
+    await meterChat(chatId);
     query = query.trim().slice(0, 200);
     if (!query) return send(chatId, 'What should I search for? For example: <code>/search docker volumes</code>');
     const page = await renderResults(query, 0);
@@ -111,6 +115,7 @@ function createTelegramBot({ client, repository, postService, accountService = n
   async function turnPage(chatId, results, step, { edit = false } = {}) {
     if (!results) return send(chatId, 'Search for something first, for example: <code>/search docker</code>');
     const start = Math.max(0, results.start + step * PAGE_SIZE);
+    await meterChat(chatId);
     const page = await renderResults(results.query, start);
     if (!page.postids.length) return edit ? null : send(chatId, page.body);
     const message = edit
@@ -126,6 +131,7 @@ function createTelegramBot({ client, repository, postService, accountService = n
 
   // --- one question ---
   async function openQuestion(chatId, postid) {
+    await meterChat(chatId);
     const [question, options] = await Promise.all([repository.findQuestion(postid), repository.loadOptions()]);
     if (!question) return send(chatId, `There is no question #${esc(postid)}.`);
     const censor = value => text.blockWordsReplace(value ?? '', options.get('block_bad_words'));
@@ -150,6 +156,7 @@ function createTelegramBot({ client, repository, postService, accountService = n
     return send(chatId, body, keyboard([buttons]));
   }
   async function moreAnswers(chatId, postid, offset) {
+    await meterChat(chatId);
     const [question, options] = await Promise.all([repository.findQuestion(postid), repository.loadOptions()]);
     if (!question) return send(chatId, `There is no question #${esc(postid)}.`);
     const answers = await repository.findAnswers(postid, offset, ANSWERS_PER_PAGE + 1);
@@ -216,6 +223,7 @@ function createTelegramBot({ client, repository, postService, accountService = n
     const account = await ensureAccount(chatId, from);
     if (!account) return send(chatId, 'Asking from Telegram is turned off on this site. Ask on the website instead.');
     const options = await repository.loadOptions();
+    await apiUsage?.recordTelegram(account.userid);
     let result;
     try {
       result = await postService.createQuestion({
@@ -234,6 +242,7 @@ function createTelegramBot({ client, repository, postService, accountService = n
   async function mine(chatId) {
     const chat = await repository.findChat(chatId);
     if (!chat?.userid) return send(chatId, 'You have not asked anything yet. Try /ask.');
+    await apiUsage?.recordTelegram(chat.userid);
     const rows = await repository.questionsByUser(chat.userid, 10);
     if (!rows.length) return send(chatId, 'You have not asked anything yet. Try /ask.');
     const lines = rows.map(row => `/q${row.postid} ${esc(row.title)} · ${row.type === 'Q_QUEUED' ? 'waiting for approval' : `${plural(row.acount, 'answer')}${row.selchildid ? ' ✓' : ''}`}`);

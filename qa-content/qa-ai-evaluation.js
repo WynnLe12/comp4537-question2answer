@@ -121,6 +121,7 @@
 			status.textContent = unavailable;
 		} finally {
 			button.disabled = false;
+			document.dispatchEvent?.(new Event('qa:api-usage-refresh'));
 		}
 	});
 }());

@@ -1,0 +1,9 @@
+.qa-api-usage { margin-block: 0.75em; }
+.qa-api-usage-value { display: inline-block; margin-inline-end: 1em; }
+.qa-api-usage-warning { border-inline-start: 0.25em solid #a46200; padding-inline-start: 0.75em; }
+.qa-api-usage-table { overflow-x: auto; }
+.qa-api-usage table { width: 100%; border-collapse: collapse; margin-block: 1em; }
+.qa-api-usage caption { text-align: left; font-weight: bold; }
+.qa-api-usage th, .qa-api-usage td { padding: 0.4em; border-bottom: 1px solid; text-align: left; }
+.qa-api-usage th:last-child, .qa-api-usage td:last-child { text-align: right; }
+.qa-api-usage [role="status"]:empty { display: none; }
