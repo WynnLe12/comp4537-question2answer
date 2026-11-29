@@ -11,6 +11,7 @@ const { siteAdminRoutes } = require('./routes/v1/site-admin');
 const { internalRoutes } = require('./routes/v1/internal');
 const { uploadRoutes } = require('./routes/v1/uploads');
 const { aiRoutes } = require('./routes/v1/ai');
+const { documentationRoutes } = require('./docs/router');
 
 function createApp({ aiService, identify, service, voteService, postService, postChangeService, favoriteService, messageService, accountService, feedbackService, userAdminService, siteAdminService, recalcService, uploadService, readPool, bridgeSecret, telegramRoutes = null, health = async () => { }, trustProxy = false, ...options }) {
   const app = express();
@@ -19,6 +20,7 @@ function createApp({ aiService, identify, service, voteService, postService, pos
   // recorded IPs match PHP's REMOTE_ADDR. Only proxies matching TRUST_PROXY are believed.
   app.set('trust proxy', trustProxy);
   app.use(helmet());
+  app.use('/doc', documentationRoutes());
   const allowedOrigins = new Set(
     (process.env.CLIENT_ORIGINS || 'http://localhost:8081')
       .split(',')
