@@ -7,32 +7,20 @@ const text = require('../q2a/text');
 const { phpBool } = require('../q2a/php');
 const { qPathAbsolute } = require('../q2a/paths');
 const { DIAL_SLOTS } = require('./repository');
+const messages = require('../messages/telegram');
 
 const PAGE_SIZE = 5;
 const ANSWERS_PER_PAGE = 3;
 const MAX_MESSAGE = 4000; // Telegram allows 4096 characters
 const KEYWORD = /^[a-z][a-z0-9_]{0,19}$/;
-const PIN_HELP = [
-  '• Pin one: tap 📌 Pin under a question',
-  '• See your pins: /pins',
-  '• Open pin 1: /1 (and so on, up to /5)',
-  '• Swap one: <code>/pin 412 2</code> puts question 412 in pin 2',
-  '• Remove pin 2: <code>/unpin 2</code>',
-].join('\n');
-const SHORTCUT_HELP = [
-  '• Make one: <code>/name 412 volumes</code> (412 is the question number, volumes is the name you pick)',
-  '• Use it: send /volumes to open question 412',
-  '• See yours: /names',
-  '• Remove one: <code>/unname volumes</code>',
-].join('\n');
 const COMMANDS = ['start', 'help', 'search', 'q', 'next', 'prev', 'pins', 'pin', 'unpin', 'ask', 'name', 'unname', 'names', 'mine', 'setlogin', 'unlink', 'whoami'];
 const MENU = [
-  ['search', 'Search questions: /search docker volumes'],
-  ['ask', 'Ask: /ask Title | details | tags'],
-  ['pins', 'Your pinned questions (up to 5)'],
-  ['mine', 'Questions you asked'],
-  ['names', 'Your shortcuts'],
-  ['help', 'How to use this bot'],
+  ['search', messages.menu.search],
+  ['ask', messages.menu.ask],
+  ['pins', messages.menu.pins],
+  ['mine', messages.menu.mine],
+  ['names', messages.menu.names],
+  ['help', messages.menu.help],
 ];
 
 const esc = value => String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -64,21 +52,21 @@ function handleCandidates(from, chatId) {
 function askError(error, options) {
   const fields = error.fields ?? {};
   const lines = [];
-  if (fields.title === 'min_length' || fields.title === 'required') lines.push(`The title needs at least ${options.get('min_len_q_title')} characters.`);
-  if (fields.title === 'max_length') lines.push('The title is too long.');
-  if (fields.content === 'min_length' || fields.content === 'required') lines.push(`The details need at least ${options.get('min_len_q_content')} characters. Add them after a |.`);
-  if (fields.content === 'max_length') lines.push('The details are too long.');
-  if (fields.tags === 'min_tags') lines.push(`Add at least ${options.get('min_num_q_tags')} tags after a second |.`);
-  if (fields.tags === 'max_tags' || fields.tags === 'max_length') lines.push('Too many tags.');
-  if (fields.categoryid) lines.push('This site needs a category, which the bot cannot choose yet. Ask on the website instead.');
+  if (fields.title === 'min_length' || fields.title === 'required') lines.push(messages.posting.titleTooShort(options.get('min_len_q_title')));
+  if (fields.title === 'max_length') lines.push(messages.posting.titleTooLong);
+  if (fields.content === 'min_length' || fields.content === 'required') lines.push(messages.posting.detailsTooShort(options.get('min_len_q_content')));
+  if (fields.content === 'max_length') lines.push(messages.posting.detailsTooLong);
+  if (fields.tags === 'min_tags') lines.push(messages.posting.tagsTooFew(options.get('min_num_q_tags')));
+  if (fields.tags === 'max_tags' || fields.tags === 'max_length') lines.push(messages.posting.tagsTooMany);
+  if (fields.categoryid) lines.push(messages.posting.categoryRequired);
   if (lines.length) return lines.join('\n');
   switch (error.code) {
-    case 'duplicate_content': return 'That question was just asked.';
-    case 'ask_limit': return 'You have asked too many questions recently. Try again later.';
-    case 'ask_must_confirm': return 'Your account needs a confirmed email before it can ask.';
-    case 'ask_must_be_approved': return 'Your account is waiting for an administrator to approve it.';
-    case 'captcha_required': return 'This site needs a captcha to ask, which Telegram cannot show. Ask on the website instead.';
-    case 'no_permission': case 'unauthenticated': return 'Your account is not allowed to ask questions.';
+    case 'duplicate_content': return messages.posting.duplicate;
+    case 'ask_limit': return messages.posting.rateLimited;
+    case 'ask_must_confirm': return messages.posting.confirmEmail;
+    case 'ask_must_be_approved': return messages.posting.awaitingApproval;
+    case 'captcha_required': return messages.posting.captchaRequired;
+    case 'no_permission': case 'unauthenticated': return messages.posting.notAllowed;
     default: return null;
   }
 }
@@ -94,26 +82,37 @@ function createTelegramBot({ client, repository, postService, accountService = n
   async function renderResults(query, start) {
     const { rows, more } = await repository.search(query, start, PAGE_SIZE);
     if (!rows.length) {
-      return { postids: [], body: start ? 'No more results.' : `No questions match <b>${esc(query)}</b>.\nTry other words, or ask it with /ask.` };
+      return { postids: [], body: start ? messages.search.noMoreResults : messages.search.noMatches(esc(query)) };
     }
-    const lines = rows.map((row, i) => `${i + 1}. <b>#${row.postid}</b> ${esc(row.title)} · ${plural(row.acount, 'answer')}${row.selected ? ' ✓' : ''}`);
-    const body = `🔎 <b>${esc(query)}</b> · results ${start + 1}–${start + rows.length}\n\n${lines.join('\n')}\n\n<i>Tap a number, or reply to this message with one.</i>`;
+    const lines = rows.map((row, i) => messages.search.resultRow({
+      position: i + 1,
+      id: row.postid,
+      title: esc(row.title),
+      answerCount: plural(row.acount, messages.question.answer),
+      selected: row.selected ? messages.question.selected : ''
+    }));
+    const body = messages.search.results({
+      query: esc(query),
+      first: start + 1,
+      last: start + rows.length,
+      rows: lines.join('\n')
+    });
     const nav = [];
-    if (start > 0) nav.push({ text: '◀ Prev', callback_data: 'p' });
-    if (more) nav.push({ text: 'Next ▶', callback_data: 'n' });
+    if (start > 0) nav.push({ text: messages.search.previous, callback_data: 'p' });
+    if (more) nav.push({ text: messages.search.next, callback_data: 'n' });
     return { postids: rows.map(row => row.postid), body, extra: keyboard([rows.map((row, i) => ({ text: String(i + 1), callback_data: `o:${row.postid}` })), nav]) };
   }
   async function search(chatId, query) {
     await meterChat(chatId);
     query = query.trim().slice(0, 200);
-    if (!query) return send(chatId, 'What should I search for? For example: <code>/search docker volumes</code>');
+    if (!query) return send(chatId, messages.search.prompt);
     const page = await renderResults(query, 0);
     const message = await send(chatId, page.body, page.extra);
     if (page.postids.length) await repository.saveResults(chatId, message.message_id, query, 0, page.postids);
   }
   // Next or previous page. A button edits its own message; a typed "next" sends a new one.
   async function turnPage(chatId, results, step, { edit = false } = {}) {
-    if (!results) return send(chatId, 'Search for something first, for example: <code>/search docker</code>');
+    if (!results) return send(chatId, messages.search.searchFirstExample);
     const start = Math.max(0, results.start + step * PAGE_SIZE);
     await meterChat(chatId);
     const page = await renderResults(results.query, start);
@@ -125,7 +124,7 @@ function createTelegramBot({ client, repository, postService, accountService = n
   }
   async function openPosition(chatId, results, position) {
     const postid = results?.postids[position - 1];
-    if (!postid) return send(chatId, results ? `Pick a number from 1 to ${results.postids.length}.` : 'Search for something first.');
+    if (!postid) return send(chatId, results ? messages.search.invalidPosition(results.postids.length) : messages.search.searchFirst);
     return openQuestion(chatId, postid);
   }
 
@@ -133,39 +132,64 @@ function createTelegramBot({ client, repository, postService, accountService = n
   async function openQuestion(chatId, postid) {
     await meterChat(chatId);
     const [question, options] = await Promise.all([repository.findQuestion(postid), repository.loadOptions()]);
-    if (!question) return send(chatId, `There is no question #${esc(postid)}.`);
+    if (!question) return send(chatId, messages.question.notFound(esc(postid)));
     const censor = value => text.blockWordsReplace(value ?? '', options.get('block_bad_words'));
     const plain = (content, format) => censor(text.viewerText(content ?? '', format ?? ''));
-    const author = question.handle ?? question.name ?? 'anonymous';
+    const author = question.handle ?? question.name ?? messages.question.anonymous;
     const [best] = await repository.findAnswers(postid, 0, 1);
     const dial = await repository.listDial(chatId);
     const inDial = dial.find(row => row.postid === Number(postid));
     if (inDial) await repository.markSeen(chatId, postid, question.acount);
 
-    const head = `❓ <b>#${question.postid} ${esc(censor(question.title))}</b>\n<i>asked by ${esc(author)} · ▲${question.netvotes} · ${plural(question.acount, 'answer')}${question.closedbyid ? ' · closed' : ''}</i>`;
-    const link = `\n\n<a href="${esc(qPathAbsolute(options, question.postid, question.title))}">Open on the website</a>`;
+    const head = messages.question.heading({
+      id: question.postid,
+      title: esc(censor(question.title)),
+      author: esc(author),
+      votes: question.netvotes,
+      answerCount: plural(question.acount, messages.question.answer),
+      closed: question.closedbyid ? messages.question.closed : ''
+    });
+    const link = messages.question.websiteLink(esc(qPathAbsolute(options, question.postid, question.title)));
     let answer = '';
-    if (best) answer = `\n\n${best.selected ? '✅ <b>Best answer</b>' : '💬 <b>Top answer</b>'} · ${esc(best.handle ?? best.name ?? 'anonymous')} · ▲${best.netvotes}\n`;
+    if (best) {
+      answer = messages.question.answerHeading(
+        best.selected ? messages.question.bestAnswer : messages.question.topAnswer,
+        esc(best.handle ?? best.name ?? messages.question.anonymous),
+        best.netvotes
+      );
+    }
     const room = MAX_MESSAGE - head.length - link.length - answer.length;
     const questionText = snippet(plain(question.content, question.format), Math.min(700, Math.floor(room / 3)));
     const answerText = best ? snippet(plain(best.content, best.format), room - questionText.length - 10) : '';
-    const body = `${head}${questionText ? `\n\n${esc(questionText)}` : ''}${best ? `${answer}${esc(answerText)}` : '\n\n<i>No answers yet.</i>'}${link}`;
+    const body = `${head}${questionText ? `\n\n${esc(questionText)}` : ''}${best ? `${answer}${esc(answerText)}` : messages.question.noAnswers}${link}`;
     const buttons = [];
-    if (question.acount > 1) buttons.push({ text: `More answers (${question.acount - 1})`, callback_data: `a:${question.postid}:1` });
-    buttons.push(inDial ? { text: `📌 Pinned as /${inDial.slot}`, callback_data: `x:${inDial.slot}` } : { text: '📌 Pin', callback_data: `d:${question.postid}` });
+    if (question.acount > 1) buttons.push({ text: messages.question.moreAnswersCount(question.acount - 1), callback_data: `a:${question.postid}:1` });
+    buttons.push(inDial ? { text: messages.pins.pinnedAs(inDial.slot), callback_data: `x:${inDial.slot}` } : { text: messages.pins.pin, callback_data: `d:${question.postid}` });
     return send(chatId, body, keyboard([buttons]));
   }
   async function moreAnswers(chatId, postid, offset) {
     await meterChat(chatId);
     const [question, options] = await Promise.all([repository.findQuestion(postid), repository.loadOptions()]);
-    if (!question) return send(chatId, `There is no question #${esc(postid)}.`);
+    if (!question) return send(chatId, messages.question.notFound(esc(postid)));
     const answers = await repository.findAnswers(postid, offset, ANSWERS_PER_PAGE + 1);
-    if (!answers.length) return send(chatId, 'No more answers.');
+    if (!answers.length) return send(chatId, messages.question.noMoreAnswers);
     const shown = answers.slice(0, ANSWERS_PER_PAGE);
     const each = Math.floor((MAX_MESSAGE - 200) / shown.length) - 80;
-    const parts = shown.map(answer => `💬 <b>${esc(answer.handle ?? answer.name ?? 'anonymous')}</b> · ▲${answer.netvotes}${answer.selected ? ' · ✅ best' : ''}\n${esc(snippet(text.blockWordsReplace(text.viewerText(answer.content ?? '', answer.format ?? ''), options.get('block_bad_words')), each))}`);
-    const body = `<b>#${question.postid} ${esc(question.title)}</b> · answers ${offset + 1}–${offset + shown.length} of ${question.acount}\n\n${parts.join('\n\n')}`;
-    const more = answers.length > ANSWERS_PER_PAGE ? [{ text: 'More answers', callback_data: `a:${postid}:${offset + ANSWERS_PER_PAGE}` }] : [];
+    const parts = shown.map(answer => messages.question.answerRow({
+      author: esc(answer.handle ?? answer.name ?? messages.question.anonymous),
+      votes: answer.netvotes,
+      selected: answer.selected ? messages.question.best : '',
+      body: esc(snippet(text.blockWordsReplace(text.viewerText(answer.content ?? '', answer.format ?? ''), options.get('block_bad_words')), each))
+    }));
+    const body = messages.question.answersPage({
+      id: question.postid,
+      title: esc(question.title),
+      first: offset + 1,
+      last: offset + shown.length,
+      count: question.acount,
+      rows: parts.join('\n\n')
+    });
+    const more = answers.length > ANSWERS_PER_PAGE ? [{ text: messages.question.moreAnswers, callback_data: `a:${postid}:${offset + ANSWERS_PER_PAGE}` }] : [];
     return send(chatId, body, keyboard([more]));
   }
 
@@ -176,35 +200,40 @@ function createTelegramBot({ client, repository, postService, accountService = n
     const lines = [];
     for (let slot = 1; slot <= DIAL_SLOTS; slot++) {
       const row = bySlot.get(slot);
-      if (!row) { lines.push(`/${slot} <i>empty</i>`); continue; }
-      if (row.title === null) { lines.push(`/${slot} #${row.postid} <i>no longer available</i>`); continue; }
+      if (!row) { lines.push(messages.pins.emptyRow(slot)); continue; }
+      if (row.title === null) { lines.push(messages.pins.unavailableRow(slot, row.postid)); continue; }
       const fresh = Number(row.acount) - Number(row.seen_acount);
-      lines.push(`/${slot} <b>#${row.postid}</b> ${esc(row.title)}${fresh > 0 ? ` · 🆕 ${plural(fresh, 'new answer')}` : ''}`);
+      lines.push(messages.pins.row({
+        slot,
+        id: row.postid,
+        title: esc(row.title),
+        newAnswers: fresh > 0 ? messages.pins.newAnswers(plural(fresh, messages.pins.newAnswer)) : ''
+      }));
     }
-    return send(chatId, `📌 <b>Pinned questions</b>\n\n${lines.join('\n')}\n\n${PIN_HELP}`);
+    return send(chatId, messages.pins.list(lines.join('\n')));
   }
   async function addToDial(chatId, postid) {
     const question = await repository.findQuestion(postid);
-    if (!question) return send(chatId, `There is no question #${esc(postid)}.`);
+    if (!question) return send(chatId, messages.question.notFound(esc(postid)));
     const result = await repository.addDial(chatId, Number(postid), Number(question.acount));
-    if (result.status === 'exists') return send(chatId, `#${postid} is already pinned as /${result.slot}.`);
-    if (result.status === 'added') return send(chatId, `📌 Pinned #${postid} as /${result.slot}.`);
+    if (result.status === 'exists') return send(chatId, messages.pins.alreadyPinned(postid, result.slot));
+    if (result.status === 'added') return send(chatId, messages.pins.added(postid, result.slot));
     const dial = await repository.listDial(chatId);
-    return send(chatId, `You already have ${DIAL_SLOTS} pins. Replace which one with #${postid}?`, keyboard(
+    return send(chatId, messages.pins.full(DIAL_SLOTS, postid), keyboard(
       dial.map(row => [{ text: `/${row.slot} ${snippet(row.title ?? `#${row.postid}`, 40)}`, callback_data: `r:${postid}:${row.slot}` }])));
   }
 
   // /pin 412 adds to the first free slot; /pin 412 3 puts it in slot 3, replacing what was there.
   async function pinCommand(chatId, args) {
     const [id, slotArg] = args.trim().replace(/^#/, '').split(/\s+/);
-    if (!/^\d+$/.test(id ?? '')) return send(chatId, `Pin a question by its number, for example <code>/pin 412</code>, or <code>/pin 412 2</code> to put it in slot 2.\n\n${PIN_HELP}`);
+    if (!/^\d+$/.test(id ?? '')) return send(chatId, messages.pins.usage);
     if (slotArg === undefined) return addToDial(chatId, Number(id));
     const slot = Number(slotArg.replace('/', ''));
-    if (!Number.isInteger(slot) || slot < 1 || slot > DIAL_SLOTS) return send(chatId, `Pins are numbered 1 to ${DIAL_SLOTS}.`);
+    if (!Number.isInteger(slot) || slot < 1 || slot > DIAL_SLOTS) return send(chatId, messages.pins.outOfRange(DIAL_SLOTS));
     const question = await repository.findQuestion(Number(id));
-    if (!question) return send(chatId, `There is no question #${esc(id)}.`);
+    if (!question) return send(chatId, messages.question.notFound(esc(id)));
     await repository.setDialSlot(chatId, slot, Number(id), Number(question.acount));
-    return send(chatId, `📌 #${id} is now pin /${slot}.`);
+    return send(chatId, messages.pins.updated(id, slot));
   }
 
   // --- accounts ---
@@ -218,10 +247,10 @@ function createTelegramBot({ client, repository, postService, accountService = n
   async function ask(chatId, from, args) {
     const [title, details = '', tags = ''] = args.split('|').map(part => part.trim());
     if (!title) {
-      return send(chatId, 'Ask like this:\n<code>/ask Your question title | more details | tag1 tag2</code>\nOnly the title is required.');
+      return send(chatId, messages.posting.usage);
     }
     const account = await ensureAccount(chatId, from);
-    if (!account) return send(chatId, 'Asking from Telegram is turned off on this site. Ask on the website instead.');
+    if (!account) return send(chatId, messages.posting.disabled);
     const options = await repository.loadOptions();
     await apiUsage?.recordTelegram(account.userid);
     let result;
@@ -233,127 +262,109 @@ function createTelegramBot({ client, repository, postService, accountService = n
     } catch (error) {
       const message = error.status ? askError(error, options) : null;
       if (!message) throw error;
-      return send(chatId, `Not posted. ${esc(message)}`);
+      return send(chatId, messages.posting.failed(esc(message)));
     }
-    const welcome = account.created ? `\nI made you an account on the site called <b>${esc(account.handle)}</b>. /setlogin adds an email and password so you can sign in on the website too.\n` : '';
-    const status = result.queued ? 'It is waiting for a moderator to approve it.' : "I'll message you here when someone answers.";
-    return send(chatId, `✅ Posted as <b>#${result.id}</b>. ${status}\n${welcome}\nTip: give it a shortcut so you don't need the number. For example, <code>/name ${result.id} docker</code> lets you open it later by sending /docker.`);
+    const welcome = account.created ? messages.posting.accountCreated(esc(account.handle)) : '';
+    const status = result.queued ? messages.posting.queued : messages.posting.published;
+    return send(chatId, messages.posting.posted(result.id, status, welcome));
   }
   async function mine(chatId) {
     const chat = await repository.findChat(chatId);
-    if (!chat?.userid) return send(chatId, 'You have not asked anything yet. Try /ask.');
+    if (!chat?.userid) return send(chatId, messages.posting.noQuestions);
     await apiUsage?.recordTelegram(chat.userid);
     const rows = await repository.questionsByUser(chat.userid, 10);
-    if (!rows.length) return send(chatId, 'You have not asked anything yet. Try /ask.');
-    const lines = rows.map(row => `/q${row.postid} ${esc(row.title)} · ${row.type === 'Q_QUEUED' ? 'waiting for approval' : `${plural(row.acount, 'answer')}${row.selchildid ? ' ✓' : ''}`}`);
-    return send(chatId, `🙋 <b>Your questions</b>\n\n${lines.join('\n')}`);
+    if (!rows.length) return send(chatId, messages.posting.noQuestions);
+    const lines = rows.map(row => messages.posting.questionRow(
+      row.postid,
+      esc(row.title),
+      row.type === 'Q_QUEUED' ? messages.posting.pending : `${plural(row.acount, messages.question.answer)}${row.selchildid ? messages.question.selected : ''}`
+    ));
+    return send(chatId, messages.posting.questions(lines.join('\n')));
   }
   async function linkWithToken(chatId, token) {
     const userid = /^[a-f0-9]{32}$/.test(token) ? await repository.consumeLinkToken(token) : null;
-    if (!userid) return send(chatId, 'That link has expired or was already used. Make a new one on the website.');
+    if (!userid) return send(chatId, messages.account.linkExpired);
     const chat = await repository.findChat(chatId);
     if (chat?.userid && Number(chat.userid) !== userid && Number(chat.telegram_only)) {
-      return send(chatId, `This chat already has its own account, <b>${esc(chat.handle)}</b>, with the questions you asked here. Use /setlogin to add a website login to it instead.`);
+      return send(chatId, messages.account.linkConflict(esc(chat.handle)));
     }
     await repository.linkChat(chatId, userid);
     const linked = await repository.findChat(chatId);
-    return send(chatId, `🔗 Linked to <b>${esc(linked?.handle)}</b>. Questions you ask here are posted as you, and I'll message you about answers.`);
+    return send(chatId, messages.account.linked(esc(linked?.handle)));
   }
   // A website login for an account made in Telegram: save the email, then send Q2A's normal
   // "choose a password" email. The password is set on the website, never typed into the chat.
   async function setLogin(chatId, from, email) {
     email = email.trim();
-    const steps = 'How it works:\n1. Send /setlogin and your email\n2. I email you a link\n3. Open it and choose a password on the website\nThen sign in on the website with that email and password.';
-    if (!email) return send(chatId, `To sign in on the website too, send /setlogin and your email, for example: <code>/setlogin you@example.com</code>\n\n${steps}`);
-    if (email.length > 80 || !text.emailValidate(email)) return send(chatId, 'That does not look like an email address.');
-    if (!accountService) return send(chatId, 'Website logins cannot be set up right now.');
+    if (!email) return send(chatId, messages.account.loginHelp);
+    if (email.length > 80 || !text.emailValidate(email)) return send(chatId, messages.account.invalidEmail);
+    if (!accountService) return send(chatId, messages.account.loginUnavailable);
     let chat = await repository.findChat(chatId);
-    if (chat?.userid && !Number(chat.telegram_only)) return send(chatId, `You already use the website account <b>${esc(chat.handle)}</b>, which has its own login.`);
+    if (chat?.userid && !Number(chat.telegram_only)) return send(chatId, messages.account.alreadyLinked(esc(chat.handle)));
     // Accounts are never combined, so an email that already has a website account cannot be used.
     if (await repository.emailInUse(email, chat?.userid ?? null)) {
-      return send(chatId, 'That email already has an account on the website. Sign in there with it, or use a different email here.');
+      return send(chatId, messages.account.emailInUse);
     }
     const account = await ensureAccount(chatId, from);
-    if (!account) return send(chatId, 'Accounts cannot be made from Telegram on this site. Sign up on the website instead.');
+    if (!account) return send(chatId, messages.account.creationDisabled);
     chat = await repository.findChat(chatId);
     if (!await repository.setEmail(account.userid, email)) {
-      return send(chatId, 'That email already has an account on the website. Sign in there with it, or use a different email here.');
+      return send(chatId, messages.account.emailInUse);
     }
     try {
       await accountService.startPasswordReset({ ip: chatIp(chatId), body: { emailHandle: email } });
     } catch (error) {
       if (!error.status) throw error;
-      return send(chatId, 'I saved your email but could not send the email. Try /setlogin again later.');
+      return send(chatId, messages.account.emailFailed);
     }
-    const made = account.created ? `I made you an account called <b>${esc(account.handle)}</b>. ` : '';
-    return send(chatId, `📧 ${made}I sent a link to <b>${esc(email)}</b>.\nOpen it and choose a password. Then sign in on the website with that email (or the name <b>${esc(chat.handle)}</b>) and your password.`);
+    const made = account.created ? messages.account.created(esc(account.handle)) : '';
+    return send(chatId, messages.account.emailSent(made, esc(email), esc(chat.handle)));
   }
   async function unlink(chatId) {
     const chat = await repository.findChat(chatId);
-    if (!chat?.userid) return send(chatId, 'This chat is not linked to any account.');
+    if (!chat?.userid) return send(chatId, messages.account.notLinked);
     if (Number(chat.telegram_only) && !chat.email) {
-      return send(chatId, `Your account <b>${esc(chat.handle)}</b> only exists here, so unlinking would lose it. Add a website login with /setlogin first.`);
+      return send(chatId, messages.account.unlinkRequiresLogin(esc(chat.handle)));
     }
     await repository.unlinkChat(chatId);
-    return send(chatId, `Unlinked from <b>${esc(chat.handle)}</b>. Your pins and shortcuts stay in this chat.`);
+    return send(chatId, messages.account.unlinked(esc(chat.handle)));
   }
 
   // --- shortcuts (a chat's own names for questions; stored as keywords) ---
   async function nameQuestion(chatId, args) {
     const [id, keyword] = args.trim().replace(/^#/, '').split(/\s+/);
     const word = String(keyword ?? '').toLowerCase().replace(/^\//, '');
-    if (!/^\d+$/.test(id ?? '') || !word) return send(chatId, `Send /name, the question's number, then the name you want. For example, <code>/name 412 volumes</code> lets you open question 412 by sending /volumes.`);
-    if (!KEYWORD.test(word)) return send(chatId, 'A shortcut must start with a letter and use only letters, numbers and _ (up to 20 characters). For example: <code>volumes</code> or <code>docker_2</code>.');
-    if (COMMANDS.includes(word) || /^q\d+$/.test(word)) return send(chatId, `<code>${esc(word)}</code> is already one of my commands. Pick another name.`);
-    if (!await repository.findQuestion(Number(id))) return send(chatId, `There is no question #${esc(id)}.`);
+    if (!/^\d+$/.test(id ?? '') || !word) return send(chatId, messages.shortcuts.usage);
+    if (!KEYWORD.test(word)) return send(chatId, messages.shortcuts.invalidName);
+    if (COMMANDS.includes(word) || /^q\d+$/.test(word)) return send(chatId, messages.shortcuts.reservedName(esc(word)));
+    if (!await repository.findQuestion(Number(id))) return send(chatId, messages.question.notFound(esc(id)));
     await repository.setKeyword(chatId, word, Number(id));
-    return send(chatId, `🏷 Shortcut saved. Send /${word} to open question #${id}.`);
+    return send(chatId, messages.shortcuts.saved(word, id));
   }
   async function listNames(chatId) {
     const rows = await repository.listKeywords(chatId);
-    if (!rows.length) return send(chatId, `You have no shortcuts yet.\n${SHORTCUT_HELP}`);
-    return send(chatId, `🏷 <b>Your shortcuts</b>\n\n${rows.map(row => `/${row.keyword} opens #${row.postid} ${esc(row.title ?? '(no longer available)')}`).join('\n')}\n\nTo remove one, send /unname and its name, for example <code>/unname ${esc(rows[0].keyword)}</code>.`);
+    if (!rows.length) return send(chatId, messages.shortcuts.empty);
+    const lines = rows.map(row => messages.shortcuts.row(row.keyword, row.postid, esc(row.title ?? messages.shortcuts.unavailable)));
+    return send(chatId, messages.shortcuts.list(lines.join('\n'), esc(rows[0].keyword)));
   }
 
   function help(chatId) {
-    return send(chatId, [
-      "👋 <b>Here's what I can do</b>",
-      '',
-      '🔎 <b>Find questions</b>',
-      'Send any words, for example: <code>docker volumes</code>',
-      "I'll show 5 matching questions. Tap a number to open one, or Next ▶ for more.",
-      '',
-      '❓ <b>Open a question by its number</b>',
-      'Every question has a number. Send it with #, for example: <code>#412</code>',
-      '',
-      `📌 <b>Pin questions</b> (up to ${DIAL_SLOTS}) to keep them one tap away`,
-      PIN_HELP,
-      '',
-      '🙋 <b>Ask a question</b>',
-      'Send /ask and your question, for example:',
-      '<code>/ask How do I shrink a Docker image?</code>',
-      'To add details or tags, put a | before each, for example:',
-      '<code>/ask How do I shrink a Docker image? | I use node:24 | docker</code>',
-      "I'll message you when someone answers. See your questions: /mine",
-      '',
-      "🏷 <b>Shortcuts</b>: your own name for a question, so you don't need its number",
-      SHORTCUT_HELP,
-      '',
-      '👤 <b>Your account</b>: /whoami',
-      'To sign in on the website too, send /setlogin and your email, for example: <code>/setlogin you@example.com</code>',
-    ].join('\n'));
+    return send(chatId, messages.help(DIAL_SLOTS));
   }
   async function whoami(chatId) {
     const chat = await repository.findChat(chatId);
-    if (!chat?.userid) return send(chatId, "You don't have an account yet. I'll make one for you the first time you ask a question with /ask.");
-    return send(chatId, `You are <b>${esc(chat.handle)}</b>${Number(chat.telegram_only) ? ` (made in Telegram${chat.email ? `, login email ${esc(chat.email)}` : ', no website login yet: /setlogin'})` : ' (linked website account)'}.`);
+    if (!chat?.userid) return send(chatId, messages.account.noAccount);
+    const source = Number(chat.telegram_only)
+      ? messages.account.telegramSource(chat.email ? messages.account.loginEmail(esc(chat.email)) : messages.account.noWebsiteLogin)
+      : messages.account.websiteSource;
+    return send(chatId, messages.account.identity(esc(chat.handle), source));
   }
 
   // --- dispatch ---
   async function handleCommand(chatId, from, command, args) {
     if (/^[1-9]$/.test(command)) {
       const row = (await repository.listDial(chatId)).find(entry => entry.slot === Number(command));
-      return row ? openQuestion(chatId, row.postid) : send(chatId, `Pin /${command} is empty. See /pins.`);
+      return row ? openQuestion(chatId, row.postid) : send(chatId, messages.pins.empty(command));
     }
     const quick = /^q(\d+)$/.exec(command);
     if (quick) return openQuestion(chatId, Number(quick[1]));
@@ -361,21 +372,21 @@ function createTelegramBot({ client, repository, postService, accountService = n
       case 'start': return args ? linkWithToken(chatId, args.trim()) : help(chatId);
       case 'help': return help(chatId);
       case 'search': case 's': return search(chatId, args);
-      case 'q': return /^#?\d+$/.test(args.trim()) ? openQuestion(chatId, Number(args.trim().replace('#', ''))) : send(chatId, 'Open a question like this: <code>/q 412</code>');
+      case 'q': return /^#?\d+$/.test(args.trim()) ? openQuestion(chatId, Number(args.trim().replace('#', ''))) : send(chatId, messages.question.openExample);
       case 'next': return turnPage(chatId, await repository.findResults(chatId), 1);
       case 'prev': return turnPage(chatId, await repository.findResults(chatId), -1);
       case 'pins': return showDial(chatId);
       case 'pin': return pinCommand(chatId, args);
       case 'unpin': {
         const slot = Number(args.trim().replace('/', ''));
-        if (!Number.isInteger(slot) || slot < 1 || slot > DIAL_SLOTS) return send(chatId, 'Unpin by its number, for example <code>/unpin 2</code>. See /pins.');
-        return send(chatId, await repository.removeDial(chatId, slot) ? `Unpinned /${slot}.` : `Pin /${slot} was already empty.`);
+        if (!Number.isInteger(slot) || slot < 1 || slot > DIAL_SLOTS) return send(chatId, messages.pins.unpinExample);
+        return send(chatId, await repository.removeDial(chatId, slot) ? messages.pins.removed(slot) : messages.pins.alreadyEmpty(slot));
       }
       case 'ask': return ask(chatId, from, args);
       case 'name': return nameQuestion(chatId, args);
       case 'unname': {
         const word = args.trim().toLowerCase().replace(/^\//, '');
-        return send(chatId, word && await repository.removeKeyword(chatId, word) ? `Removed the shortcut /${esc(word)}.` : 'You have no shortcut with that name. See /names.');
+        return send(chatId, word && await repository.removeKeyword(chatId, word) ? messages.shortcuts.removed(esc(word)) : messages.shortcuts.missing);
       }
       case 'names': return listNames(chatId);
       case 'mine': return mine(chatId);
@@ -384,7 +395,7 @@ function createTelegramBot({ client, repository, postService, accountService = n
       case 'whoami': return whoami(chatId);
       default: {
         const postid = KEYWORD.test(command) ? await repository.findKeyword(chatId, command) : null;
-        return postid ? openQuestion(chatId, postid) : send(chatId, `I don't know /${esc(command)}. See /help.`);
+        return postid ? openQuestion(chatId, postid) : send(chatId, messages.common.unknownCommand(esc(command)));
       }
     }
   }
@@ -392,11 +403,11 @@ function createTelegramBot({ client, repository, postService, accountService = n
   async function handleMessage(message) {
     const chatId = message.chat.id;
     if (message.chat.type !== 'private') {
-      if (/^\//.test(message.text ?? '')) await send(chatId, 'Message me directly to search and ask questions.');
+      if (/^\//.test(message.text ?? '')) await send(chatId, messages.common.privateChat);
       return;
     }
     const body = String(message.text ?? '').trim();
-    if (!body) return send(chatId, 'Send me words to search for. See /help.');
+    if (!body) return send(chatId, messages.common.searchHint);
     await repository.touchChat(chatId, message.from?.username);
 
     // A reply to a results message: a number opens that result, "next"/"prev" turns its page.
@@ -436,12 +447,12 @@ function createTelegramBot({ client, repository, postService, accountService = n
     if ((match = /^o:(\d+)$/.exec(data))) return openQuestion(chatId, Number(match[1]));
     if ((match = /^a:(\d+):(\d+)$/.exec(data))) return moreAnswers(chatId, Number(match[1]), Number(match[2]));
     if ((match = /^d:(\d+)$/.exec(data))) return addToDial(chatId, Number(match[1]));
-    if ((match = /^x:(\d)$/.exec(data))) return send(chatId, `Already pinned as /${match[1]}. <code>/unpin ${match[1]}</code> removes it.`);
+    if ((match = /^x:(\d)$/.exec(data))) return send(chatId, messages.pins.removeHint(match[1]));
     if ((match = /^r:(\d+):(\d)$/.exec(data))) {
       const question = await repository.findQuestion(Number(match[1]));
-      if (!question) return send(chatId, `There is no question #${match[1]}.`);
+      if (!question) return send(chatId, messages.question.notFound(match[1]));
       await repository.setDialSlot(chatId, Number(match[2]), Number(match[1]), Number(question.acount));
-      return send(chatId, `📌 #${match[1]} is now pin /${match[2]}.`);
+      return send(chatId, messages.pins.updated(match[1], match[2]));
     }
   }
 
@@ -452,7 +463,7 @@ function createTelegramBot({ client, repository, postService, accountService = n
     } catch (error) {
       log.error('Telegram update failed:', error.message);
       const chatId = update.message?.chat?.id ?? update.callback_query?.message?.chat?.id;
-      if (chatId) await send(chatId, 'Something went wrong. Please try again.').catch(() => {});
+      if (chatId) await send(chatId, messages.common.failed).catch(() => {});
     }
   }
 
@@ -461,8 +472,8 @@ function createTelegramBot({ client, repository, postService, accountService = n
   async function notifyUser(userid, { subject, content, questionid }) {
     const chatId = await repository.chatForUser(userid);
     if (!chatId) return false;
-    const body = `🔔 <b>${esc(subject)}</b>${content ? `\n\n${esc(snippet(content, 1500))}` : ''}`;
-    const extra = questionid ? keyboard([[{ text: `Open #${questionid}`, callback_data: `o:${questionid}` }]]) : {};
+    const body = messages.notifications.summary(esc(subject), content ? `\n\n${esc(snippet(content, 1500))}` : '');
+    const extra = questionid ? keyboard([[{ text: messages.notifications.openQuestion(questionid), callback_data: `o:${questionid}` }]]) : {};
     await send(chatId, body, extra);
     return true;
   }

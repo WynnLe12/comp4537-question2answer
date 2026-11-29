@@ -139,6 +139,19 @@ describe('search', () => {
     expect(t.client.last().text).toBe('No questions match <b>&lt;nothing&gt;</b>.\nTry other words, or ask it with /ask.');
   });
 
+  test('preserves full result wording, HTML escaping and the question button', async () => {
+    const t = setup();
+    t.repository.db.searchRows = [{ postid: 412, title: 'Tabs < spaces & switches', acount: 1, selected: true }];
+    await t.say('/search <tabs & spaces>');
+    const message = t.client.last();
+    expect(message.text).toBe([
+      '🔎 <b>&lt;tabs &amp; spaces&gt;</b> · results 1–1', '',
+      '1. <b>#412</b> Tabs &lt; spaces &amp; switches · 1 answer ✓', '',
+      '<i>Tap a number, or reply to this message with one.</i>',
+    ].join('\n'));
+    expect(buttons(message)).toEqual([[{ text: '1', callback_data: 'o:412' }]]);
+  });
+
   test('Next edits the results message in place and Prev goes back', async () => {
     const t = setup();
     t.repository.db.searchRows = results(7);

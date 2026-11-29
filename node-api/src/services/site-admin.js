@@ -11,7 +11,6 @@ const fixedDefaults = require('../data/option-defaults.json');
 const strings = require('../data/lang-strings.json');
 const { sendEmail } = require('../q2a/mail');
 const { pathAbsolute } = require('../q2a/paths');
-const mailingLang = { unsubscribe: 'Unsubscribe:' }; // users/unsubscribe
 
 const settable = new Set(optionData.settable);
 // Besides the option forms' options: permissions, points and the pages admin's navigation options.
@@ -494,7 +493,7 @@ function createSiteAdminService(repository, { identify, aiRepository }) {
     const unsubscribe = pathAbsolute(options, 'unsubscribe', { c: code, u: user.handle });
     return {
       fromemail: options.get('mailing_from_email'), fromname: options.get('mailing_from_name'), toemail: user.email, toname: user.handle,
-      subject: options.get('mailing_subject'), body: `${String(options.get('mailing_body') ?? '').trim()}\n\n\n${mailingLang.unsubscribe} ${unsubscribe}`,
+      subject: options.get('mailing_subject'), body: `${String(options.get('mailing_body') ?? '').trim()}\n\n\n${strings['users/unsubscribe']} ${unsubscribe}`,
     };
   }
   // The "send test" button: the mailing to the admin themself.
