@@ -24,23 +24,26 @@ const MAX_PROFILE_TITLE = 40; // QA_DB_MAX_PROFILE_TITLE_LENGTH
 const HOT_WEIGHTS = ['hot_weight_views', 'hot_weight_answers', 'hot_weight_votes', 'hot_weight_q_age', 'hot_weight_a_age'];
 
 function createSiteAdminService(repository, { identify, aiRepository }) {
+  async function requireAdmin(token) {
+    const actor = await identify(token);
+    if (!actor) throw new ApiError(401, 'unauthenticated');
+    checkAdmin(actor);
+    return actor;
+  }
+
   async function transaction(request, work) {
     const identity = await identify(request.token);
     if (!identity) throw new ApiError(401, 'unauthenticated');
     return repository.transaction(async q => {
       const actor = await q.findActor(identity.id);
       if (!actor) throw new ApiError(401, 'unauthenticated');
-      if (Number(actor.level) < LEVEL.ADMIN) throw new ApiError(403, 'no_privileges');
+      checkAdmin(actor);
       return work({ q, actor, options: await q.loadOptions(), ip: request.ip });
     });
   }
 
   async function getAiUsage({ token }) {
-    const actor = await identify(token);
-    if (!actor) throw new ApiError(401, 'unauthenticated');
-    if (!Number.isInteger(Number(actor.level)) || permitValueError(PERMIT.ADMINS, actor, actor.level)) {
-      throw new ApiError(403, 'no_privileges');
-    }
+    await requireAdmin(token);
     return aiRepository.getUsageStatistics();
   }
 
@@ -566,11 +569,17 @@ function createSiteAdminService(repository, { identify, aiRepository }) {
   }
 
   return {
-    getAiUsage,
+    getAiUsage, requireAdmin,
     mailingTest, mailingStart, mailingStop, mailingStep, setEnabledPlugins,
     saveOptions, resetOptions, uploadDefaultAvatar, saveCategory, deleteCategory, reassignCategory,
     savePage, deletePage, saveWidget, deleteWidget, saveUserTitle, saveUserField, deleteUserField, normalize, defaultOption,
   };
+}
+
+function checkAdmin(actor) {
+  if (!Number.isInteger(Number(actor.level)) || permitValueError(PERMIT.ADMINS, actor, actor.level)) {
+    throw new ApiError(403, 'no_privileges');
+  }
 }
 
 const numericOr = (value, fallback) => (phpIsNumeric(value) ? value : fallback); // is_numeric($oldvalue)

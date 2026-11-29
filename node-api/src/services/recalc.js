@@ -4,7 +4,7 @@
 // Moving blobs to or from disk does nothing here (Node keeps blobs in the database, as the Docker
 // setup does), and the file cache belongs to the PHP pages.
 const { ApiError } = require('../errors');
-const { LEVEL } = require('../q2a/permissions');
+const { PERMIT, permitValueError } = require('../q2a/permissions');
 const { phpInt } = require('../q2a/php');
 const text = require('../q2a/text');
 const { pointsCalculations } = require('../q2a/points');
@@ -274,17 +274,23 @@ function createRecalcService(repository, { identify, postChangeService }) {
     const identity = await identify(request.token);
     if (!identity) throw new ApiError(401, 'unauthenticated');
     let state = String(request.body?.state ?? '');
-    const first = parse(state).operation;
-    if (!OPERATIONS.includes(first) && !/^(do[a-z]+)_[a-z]+$/.test(first)) throw new ApiError(400, 'invalid_input', { state: 'invalid' });
+    let validateState = true;
     const stopAt = Date.now() + Math.min(Math.max(Number(request.body?.seconds ?? 0), 0), 10) * 1000;
     for (;;) {
       const step = await repository.transaction(async q => {
         const actor = await q.findActor(identity.id);
-        if (!actor || Number(actor.level) < LEVEL.ADMIN) throw new ApiError(403, 'no_privileges');
+        if (!actor || !Number.isInteger(Number(actor.level)) || permitValueError(PERMIT.ADMINS, actor, actor.level)) {
+          throw new ApiError(403, 'no_privileges');
+        }
+        if (validateState) {
+          const first = parse(state).operation;
+          if (!OPERATIONS.includes(first) && !/^(do[a-z]+)_[a-z]+$/.test(first)) throw new ApiError(400, 'invalid_input', { state: 'invalid' });
+        }
         const options = await q.loadOptions();
         q.setMaxStoreUserUpdates(options.get('max_store_user_updates'));
         return performStep(q, state, options, request);
       });
+      validateState = false;
       state = step.state;
       if (!step.proceed || Date.now() >= stopAt) break;
     }

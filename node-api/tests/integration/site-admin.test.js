@@ -1,7 +1,11 @@
 const request = require('supertest');
 const { createApp } = require('../../src/app');
+const { createApiUsageService } = require('../../src/services/api-usage');
+const { createAuthService } = require('../../src/services/auth');
+const { createRecalcService } = require('../../src/services/recalc');
 const { createSiteAdminService } = require('../../src/services/site-admin');
 const { FLAGS, LEVEL } = require('../../src/q2a/permissions');
+const { fakeRepository, optionsWith } = require('./fake-repository');
 
 describe('admin option rules (admin-default.php, qa_default_option())', () => {
   const { normalize, defaultOption } = createSiteAdminService({}, { identify: async () => null });
@@ -95,5 +99,84 @@ describe('admin AI usage route', () => {
   test('requires an authenticated session', async () => {
     await getUsage().expect(401, { error: { code: 'unauthenticated' } });
     expect(getUsageStatistics).not.toHaveBeenCalled();
+  });
+});
+
+describe('site administration write authorization', () => {
+  async function setup(level, flags, { metered = true } = {}) {
+    const user = { userid: 1, level, flags };
+    const sessions = new Set();
+    const auth = createAuthService({
+      findById: async () => ({ ...user }),
+      createSession: async (id, hash) => sessions.add(hash),
+      findSession: async hash => sessions.has(hash) ? { ...user } : null,
+    }, { jwtSecret: 'site-admin-authorization-test-secret' });
+    const token = level === null ? null : (await auth.startSession(user.userid, '127.0.0.1')).token;
+    const identify = token => token ? auth.me(token) : null;
+    const fake = fakeRepository({
+      findActor: () => ({ ...user }),
+      loadOptions: optionsWith(),
+      countOf: 0,
+      postsForDeleting: [7],
+    });
+    const increment = jest.fn();
+    const deletePost = jest.fn();
+    const app = createApp({
+      service: auth,
+      apiUsage: metered ? createApiUsageService({ increment }, { identify }) : null,
+      siteAdminService: createSiteAdminService(fake.repository, { identify }),
+      recalcService: createRecalcService(fake.repository, { identify, postChangeService: { deletePost } }),
+    });
+    const call = (method, path) => {
+      const req = request(app)[method](`/api/v1/admin${path}`).set('X-Q2A-Request', '1');
+      return token ? req.set('Cookie', `q2a_node_session=${token}`) : req;
+    };
+    return { auth, token, user, fake, increment, deletePost, call };
+  }
+
+  const saveOptions = call => call('put', '/options').send({ values: { site_title: 'Updated' } });
+  const recalc = (call, state = 'dorecountposts_postcount') => call('post', '/recalc').send({ state });
+
+  test.each([
+    ['anonymous', null, 0, 401, 'unauthenticated'],
+    ['regular user', LEVEL.BASIC, 0, 403, 'no_privileges'],
+    ['blocked administrator', LEVEL.ADMIN, FLAGS.USER_BLOCKED, 403, 'no_privileges'],
+    ['blocked super administrator', LEVEL.SUPER, FLAGS.USER_BLOCKED, 403, 'no_privileges'],
+  ])('rejects a %s before writing usage counters or doing admin work', async (name, level, flags, status, code) => {
+    const { call, fake, increment, deletePost } = await setup(level, flags);
+    const error = { error: { code } };
+    await saveOptions(call).expect(status, error);
+    await call('put', '/default-avatar').set('Content-Type', 'image/png').send(Buffer.from('image')).expect(status, error);
+    await call('post', '/mailing/test').send({}).expect(status, error);
+    await recalc(call, 'dodeletehidden_comments\t1\t0\t0').expect(status, error);
+    expect(fake.calls).toEqual([]);
+    expect(fake.afterCommit).toEqual([]);
+    expect(deletePost).not.toHaveBeenCalled();
+    expect(increment).not.toHaveBeenCalled();
+  });
+
+  test.each([LEVEL.ADMIN, LEVEL.SUPER])('preserves option writes and recalculation for level %i', async level => {
+    const { call, fake, increment } = await setup(level, 0);
+    await saveOptions(call).expect(200, { saved: { site_title: 'Updated' }, recalcHotness: false });
+    await recalc(call).expect(200, { state: 'dorecountposts_votecount\t0\t0\t0' });
+    expect(fake.named('setOption')).toEqual([['setOption', 'site_title', 'Updated']]);
+    expect(fake.named('qcountUpdate')).toEqual([['qcountUpdate']]);
+    expect(increment.mock.calls.map(([entry]) => entry.endpoint)).toEqual(['/api/v1/admin/options', '/api/v1/admin/recalc']);
+  });
+
+  test.each([true, false])('denies a session after blocking its account (metering enabled: %s)', async metered => {
+    const { call, user, auth, token, fake, increment } = await setup(LEVEL.ADMIN, 0, { metered });
+    await saveOptions(call).expect(200);
+    await recalc(call).expect(200);
+    fake.calls.length = 0;
+    increment.mockClear();
+
+    user.flags |= FLAGS.USER_BLOCKED;
+    await expect(auth.me(token)).resolves.toMatchObject({ id: user.userid, flags: FLAGS.USER_BLOCKED });
+    const error = { error: { code: 'no_privileges' } };
+    await saveOptions(call).expect(403, error);
+    await recalc(call, 'invalid').expect(403, error);
+    expect(fake.calls).toEqual(metered ? [] : [['findActor', user.userid], ['findActor', user.userid]]);
+    expect(increment).not.toHaveBeenCalled();
   });
 });

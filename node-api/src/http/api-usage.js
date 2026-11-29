@@ -13,12 +13,18 @@ async function countRequest(req, res, next) {
 
 // Add accounting immediately before the final route handler, after router and route guards.
 // Route methods remain registered with Express, which supplies the matched path template.
-function meteredRouter({ exclude = [] } = {}) {
+function meteredRouter({ exclude = [], authorize } = {}) {
   const router = Router();
   for (const method of ['get', 'post', 'put', 'patch', 'delete']) {
     const register = router[method].bind(router);
     router[method] = (path, ...handlers) => {
-      if (!exclude.includes(path)) handlers.splice(-1, 0, countRequest);
+      if (!exclude.includes(path)) {
+        const meter = authorize ? async (req, res, next) => {
+          if (req.app.locals.apiUsage) await authorize(readToken(req));
+          return countRequest(req, res, next);
+        } : countRequest;
+        handlers.splice(-1, 0, meter);
+      }
       return register(path, ...handlers);
     };
   }
