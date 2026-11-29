@@ -27,3 +27,14 @@ work/
 # Mutation testing (Stryker)
 .stryker-tmp/
 reports/
+
+# npm cache and dependencies
+.npm-cache/
+node_modules/
+
+# npm debug logs
+npm-debug.log*
+
+# Test-generated artifacts
+coverage/
+.stryker-tmp/
