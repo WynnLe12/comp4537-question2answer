@@ -237,6 +237,22 @@ function createPostService(repository, { identify }) {
     });
   }
 
-  return { createQuestion, createAnswer, createComment };
+  // The question page's own rule (checkQuestionPage) for readers outside the website, such as the
+  // Telegram bot: true when this viewer could open the question on the site.
+  async function canViewQuestion(request) {
+    request = await withIdentity(request);
+    return repository.transaction(async q => {
+      const ctx = await context(q, request);
+      try {
+        checkQuestionPage(ctx, await q.findPost(request.questionid));
+        return true;
+      } catch (error) {
+        if (error instanceof ApiError && [403, 404].includes(error.status)) return false;
+        throw error;
+      }
+    });
+  }
+
+  return { createQuestion, createAnswer, createComment, canViewQuestion };
 }
 module.exports = { createPostService };

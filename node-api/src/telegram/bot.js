@@ -76,6 +76,15 @@ function createTelegramBot({ client, repository, postService, accountService = n
     if (apiUsage) await apiUsage.recordTelegram((await repository.findChat(chatId))?.userid);
   }
   const send = (chatId, body, extra) => client.sendMessage(chatId, body, extra);
+  // A question this chat may see: the website's question page rule, applied to the chat's own
+  // account (or to a signed-out visitor), so the bot never shows more than the site would.
+  async function viewableQuestion(chatId, postid) {
+    const chat = await repository.findChat(chatId);
+    const visible = await postService.canViewQuestion({
+      identity: chat?.userid ? { id: Number(chat.userid) } : null, ip: chatIp(chatId), cookieid: null, questionid: Number(postid),
+    });
+    return visible ? repository.findQuestion(postid) : null;
+  }
   const keyboard = rows => ({ reply_markup: { inline_keyboard: rows.filter(row => row.length) } });
 
   // --- search results ---
@@ -131,7 +140,7 @@ function createTelegramBot({ client, repository, postService, accountService = n
   // --- one question ---
   async function openQuestion(chatId, postid) {
     await meterChat(chatId);
-    const [question, options] = await Promise.all([repository.findQuestion(postid), repository.loadOptions()]);
+    const [question, options] = await Promise.all([viewableQuestion(chatId, postid), repository.loadOptions()]);
     if (!question) return send(chatId, messages.question.notFound(esc(postid)));
     const censor = value => text.blockWordsReplace(value ?? '', options.get('block_bad_words'));
     const plain = (content, format) => censor(text.viewerText(content ?? '', format ?? ''));
@@ -169,7 +178,7 @@ function createTelegramBot({ client, repository, postService, accountService = n
   }
   async function moreAnswers(chatId, postid, offset) {
     await meterChat(chatId);
-    const [question, options] = await Promise.all([repository.findQuestion(postid), repository.loadOptions()]);
+    const [question, options] = await Promise.all([viewableQuestion(chatId, postid), repository.loadOptions()]);
     if (!question) return send(chatId, messages.question.notFound(esc(postid)));
     const answers = await repository.findAnswers(postid, offset, ANSWERS_PER_PAGE + 1);
     if (!answers.length) return send(chatId, messages.question.noMoreAnswers);
@@ -213,7 +222,7 @@ function createTelegramBot({ client, repository, postService, accountService = n
     return send(chatId, messages.pins.list(lines.join('\n')));
   }
   async function addToDial(chatId, postid) {
-    const question = await repository.findQuestion(postid);
+    const question = await viewableQuestion(chatId, postid);
     if (!question) return send(chatId, messages.question.notFound(esc(postid)));
     const result = await repository.addDial(chatId, Number(postid), Number(question.acount));
     if (result.status === 'exists') return send(chatId, messages.pins.alreadyPinned(postid, result.slot));
@@ -230,7 +239,7 @@ function createTelegramBot({ client, repository, postService, accountService = n
     if (slotArg === undefined) return addToDial(chatId, Number(id));
     const slot = Number(slotArg.replace('/', ''));
     if (!Number.isInteger(slot) || slot < 1 || slot > DIAL_SLOTS) return send(chatId, messages.pins.outOfRange(DIAL_SLOTS));
-    const question = await repository.findQuestion(Number(id));
+    const question = await viewableQuestion(chatId, Number(id));
     if (!question) return send(chatId, messages.question.notFound(esc(id)));
     await repository.setDialSlot(chatId, slot, Number(id), Number(question.acount));
     return send(chatId, messages.pins.updated(id, slot));
@@ -337,7 +346,7 @@ function createTelegramBot({ client, repository, postService, accountService = n
     if (!/^\d+$/.test(id ?? '') || !word) return send(chatId, messages.shortcuts.usage);
     if (!KEYWORD.test(word)) return send(chatId, messages.shortcuts.invalidName);
     if (COMMANDS.includes(word) || /^q\d+$/.test(word)) return send(chatId, messages.shortcuts.reservedName(esc(word)));
-    if (!await repository.findQuestion(Number(id))) return send(chatId, messages.question.notFound(esc(id)));
+    if (!await viewableQuestion(chatId, Number(id))) return send(chatId, messages.question.notFound(esc(id)));
     await repository.setKeyword(chatId, word, Number(id));
     return send(chatId, messages.shortcuts.saved(word, id));
   }
@@ -449,7 +458,7 @@ function createTelegramBot({ client, repository, postService, accountService = n
     if ((match = /^d:(\d+)$/.exec(data))) return addToDial(chatId, Number(match[1]));
     if ((match = /^x:(\d)$/.exec(data))) return send(chatId, messages.pins.removeHint(match[1]));
     if ((match = /^r:(\d+):(\d)$/.exec(data))) {
-      const question = await repository.findQuestion(Number(match[1]));
+      const question = await viewableQuestion(chatId, Number(match[1]));
       if (!question) return send(chatId, messages.question.notFound(match[1]));
       await repository.setDialSlot(chatId, Number(match[2]), Number(match[1]), Number(question.acount));
       return send(chatId, messages.pins.updated(match[1], match[2]));

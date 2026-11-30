@@ -96,11 +96,16 @@ function setup({ allowAccounts = true, postService, accountService, apiUsage } =
   const repository = fakeRepository();
   const client = fakeClient();
   const posted = [];
-  postService ??= { createQuestion: async req => { posted.push(req); return { id: 530, type: 'Q', queued: false }; } };
+  const blocked = new Set();
+  const viewChecks = [];
+  postService ??= {
+    createQuestion: async req => { posted.push(req); return { id: 530, type: 'Q', queued: false }; },
+    canViewQuestion: async req => { viewChecks.push(req); return !blocked.has(req.questionid); },
+  };
   const bot = createTelegramBot({ client, repository, postService, accountService, apiUsage, botUsername: 'q2aBuddyBot', allowAccounts, log: { error: () => {} } });
   const say = (text, extra = {}) => bot.handleUpdate({ message: { message_id: 1, chat: { id: CHAT, type: 'private' }, from: { id: CHAT, username: 'sam_dev', first_name: 'Sam' }, text, ...extra } });
   const press = (data, messageId) => bot.handleUpdate({ callback_query: { id: 'cb', data, from: { id: CHAT }, message: { message_id: messageId, chat: { id: CHAT, type: 'private' } } } });
-  return { bot, repository, client, posted, say, press };
+  return { bot, repository, client, posted, blocked, viewChecks, say, press };
 }
 const buttons = message => message.extra.reply_markup?.inline_keyboard ?? [];
 const results = n => Array.from({ length: n }, (_, i) => ({ postid: 400 + i, title: `Question ${i}`, acount: i, netvotes: 0, selected: i === 0 }));
@@ -225,6 +230,46 @@ describe('opening a question', () => {
     const t = setup();
     await t.say('/q 999');
     expect(t.client.last().text).toBe('There is no question #999.');
+  });
+});
+
+describe('questions the website would not show', () => {
+  test('every way of reaching a question uses the website\'s question page rule and answers as if it did not exist', async () => {
+    const t = setup();
+    t.repository.db.questions.set(412, question(412, 'Restricted question', { acount: 3 }));
+    t.blocked.add(412);
+    const replies = [];
+    for (const action of [() => t.say('#412'), () => t.say('/q412'), () => t.press('o:412'), () => t.press('a:412:1'), () => t.press('d:412'),
+      () => t.say('/pin 412'), () => t.say('/pin 412 2'), () => t.press('r:412:1'), () => t.say('/name 412 secret')]) {
+      await action();
+      replies.push(t.client.last().text);
+    }
+    expect(replies.every(reply => reply.includes('There is no question #412.'))).toBe(true);
+    expect(t.client.sent.some(message => message.text.includes('Restricted question'))).toBe(false);
+    expect(await t.repository.listDial(CHAT)).toEqual([]);
+    expect(await t.repository.findKeyword(CHAT, 'secret')).toBeNull();
+  });
+  test('a pin or shortcut saved earlier stops opening once the question is restricted', async () => {
+    const t = setup();
+    t.repository.db.questions.set(412, question(412, 'Was public'));
+    await t.say('/pin 412');
+    await t.say('/name 412 old');
+    t.blocked.add(412);
+    await t.say('/1');
+    expect(t.client.last().text).toBe('There is no question #412.');
+    await t.say('/old');
+    expect(t.client.last().text).toBe('There is no question #412.');
+  });
+  test('the check runs as the chat\'s own account, or as a signed-out visitor, from the chat\'s address', async () => {
+    const t = setup();
+    t.repository.db.questions.set(412, question(412, 'Open question'));
+    await t.say('#412');
+    await t.repository.linkChat(CHAT, 27);
+    await t.say('#412');
+    expect(t.viewChecks).toEqual([
+      { identity: null, ip: chatIp(CHAT), cookieid: null, questionid: 412 },
+      { identity: { id: 27 }, ip: chatIp(CHAT), cookieid: null, questionid: 412 },
+    ]);
   });
 });
 

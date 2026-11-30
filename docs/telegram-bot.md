@@ -42,6 +42,12 @@ limits, moderation, points and notifications:
 - **IP limits.** Every update comes from Telegram's servers, so each chat posts from its own address
   in a private IPv6 range (`fd54:6c67:7261:0:<chat id>`). Q2A's per-IP limits then apply per chat
   instead of to all Telegram users together.
+- **What a chat can see.** Before showing a question, its answers, or saving it as a pin or
+  shortcut, the bot asks `postService.canViewQuestion()`. That is the website's own question page
+  rule (`checkQuestionPage()` in `src/services/post-common.js`), so `permit_view_q_page`,
+  category levels, hidden and queued posts, blocked users and blocked IPs all apply. It runs as the
+  chat's account, or as a signed-out visitor when the chat has none. A question the chat may not
+  see gets the same reply as a missing one. Search lists titles only, as the website's search page does.
 
 ## Notifications
 

@@ -218,3 +218,35 @@ describe('commenting', () => {
     expect(s.afterCommit).toHaveLength(1);
   });
 });
+
+// canViewQuestion(): the question page's rule, shared with readers outside the website (Telegram).
+describe('who can view a question', () => {
+  const view = (s, questionid, token = 'ok') => s.service.canViewQuestion({ token, ip: '1.2.3.4', cookieid: null, questionid });
+  test('a published question is visible to a signed-in user and to a signed-out visitor', async () => {
+    const s = setup({ posts: { 1: question() } });
+    expect(await view(s, 1)).toBe(true);
+    expect(await view(s, 1, null)).toBe(true);
+  });
+  test.each([
+    ['a missing post', {}, {}, ME],
+    ['an answer instead of a question', { 1: question({ type: 'A', basetype: 'A' }) }, {}, ME],
+    ['someone else\'s hidden question', { 1: question({ type: 'Q_HIDDEN', hidden: 1 }) }, {}, ME],
+    ['someone else\'s question waiting for moderation', { 1: question({ type: 'Q_QUEUED', queued: 1 }) }, {}, ME],
+    ['question pages limited to editors', { 1: question({ categoryids: '3' }) }, { permit_view_q_page: '70' }, ME],
+    ['a blocked user', { 1: question() }, {}, { ...ME, flags: '3' }],
+  ])('%s is not visible', async (_name, posts, options, user) => {
+    expect(await view(setup({ posts, options, user }), 1)).toBe(false);
+  });
+  test('question pages limited to users are hidden from signed-out visitors only', async () => {
+    const s = setup({ posts: { 1: question() }, options: { permit_view_q_page: '120' } });
+    expect(await view(s, 1, null)).toBe(false);
+    expect(await view(s, 1)).toBe(true);
+  });
+  test('a category level can let a user view a question the site level would not', async () => {
+    const s = setup({ posts: { 1: question({ categoryids: '3' }) }, options: { permit_view_q_page: '70' }, user: { ...ME, categoryLevels: new Map([[3, 50]]) } });
+    expect(await view(s, 1)).toBe(true);
+  });
+  test('your own question waiting for moderation stays visible to you', async () => {
+    expect(await view(setup({ posts: { 1: question({ type: 'Q_QUEUED', queued: 1, userid: '5' }) } }), 1)).toBe(true);
+  });
+});
